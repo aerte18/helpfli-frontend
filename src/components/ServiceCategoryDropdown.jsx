@@ -18,10 +18,11 @@ export default function ServiceCategoryDropdown({
   menuPortal = false, // menu w portalu (mapa mobile — nad warstwą mapy)
   id,
   ariaLabel = "Wybierz kategorię i usługę",
+  initialSelection = null,
 }) {
   const [isOpen, setIsOpen] = useState(false);
-  const [selectedCategory, setSelectedCategory] = useState(null);
-  const [selectedSubcategory, setSelectedSubcategory] = useState(null);
+  const [selectedCategory, setSelectedCategory] = useState(initialSelection ? { id: initialSelection.categoryId, name: initialSelection.category } : null);
+  const [selectedSubcategory, setSelectedSubcategory] = useState(initialSelection?.subcategory ? { id: initialSelection.subcategorySlug, name: initialSelection.subcategory } : null);
   const [hoveredCategory, setHoveredCategory] = useState(null);
   const [serviceCategories, setServiceCategories] = useState([]);
   const [allServices, setAllServices] = useState([]); // wszystkie usługi z API (do mapowania)
@@ -30,8 +31,18 @@ export default function ServiceCategoryDropdown({
   const dropdownRef = useRef(null);
   const buttonRef = useRef(null);
   const menuRef = useRef(null);
+  const hadInitialSelection = useRef(Boolean(initialSelection));
   const [menuPosition, setMenuPosition] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
+  useEffect(() => {
+    if (initialSelection) {
+      setSelectedCategory({ id: initialSelection.categoryId, name: initialSelection.category });
+      setSelectedSubcategory(initialSelection.subcategory ? { id: initialSelection.subcategorySlug, name: initialSelection.subcategory } : null);
+      hadInitialSelection.current = true;
+    } else if (hadInitialSelection.current) {
+      setSelectedCategory(null); setSelectedSubcategory(null); hadInitialSelection.current = false;
+    }
+  }, [initialSelection?.categoryId, initialSelection?.category, initialSelection?.subcategorySlug, initialSelection?.subcategory]);
 
   const updateMenuPosition = useCallback(() => {
     if (!buttonRef.current) return;

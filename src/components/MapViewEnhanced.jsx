@@ -168,6 +168,31 @@ function FullscreenButton({ onFullscreenToggle }) {
   );
 }
 
+function ExternalFocus({ points, selectedId }) {
+  const map = useMap();
+  useEffect(() => {
+    const point = points.find(p => p.id === selectedId);
+    if (point) { map.stop(); map.setView([point.lat, point.lng], Math.max(map.getZoom(), 14), { animate: false }); }
+  }, [map, points, selectedId]);
+  return null;
+}
+function FitDiscoveryResults({ providers, externalPoints }) {
+  const map = useMap();
+  const signature = [...providers, ...externalPoints].filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lng)).map(p => `${p.lat},${p.lng}`).join(';');
+  useEffect(() => {
+    if (!signature) return;
+    const points = signature.split(';').map(point => point.split(',').map(Number));
+    map.stop();
+    map.fitBounds(points, { padding: [40, 40], maxZoom: 14, animate: false });
+  }, [map, signature]);
+  return null;
+}
+const externalIcon = L.divIcon({
+  className: 'external-provider-pin',
+  html: '<span style="display:grid;place-items:center;width:34px;height:34px;border:3px solid white;border-radius:50%;background:#c2410c;color:white;font-weight:700;box-shadow:0 2px 6px #0005">Z</span>',
+  iconSize: [34, 34], iconAnchor: [17, 17],
+});
+
 export default function MapViewEnhanced({
   providers = [],
   center = [52.2297, 21.0122],
@@ -177,6 +202,12 @@ export default function MapViewEnhanced({
   onSelect,
   onQuickView,
   onCompare,
+  externalPoints = [],
+  selectedExternalId = null,
+  onExternalSelect,
+  recordMetrics = true,
+  fitResults = false,
+  autoLocate = true,
   // Nowe (opcjonalne) propsy do obsługi „Szukaj w tym obszarze" i kropki użytkownika.
   profileCoords = null,
   onViewportSearch,
@@ -187,16 +218,17 @@ export default function MapViewEnhanced({
 }) {
   // Track map opens when providers are loaded
   useEffect(() => {
-    if (providers.length > 0) {
+    if (recordMetrics && providers.length > 0) {
       providers.forEach(p => {
         metrics.hit(p._id || p.id, "mapOpens");
       });
     }
-  }, [providers]);
+  }, [providers, recordMetrics]);
 
   // --- Lokalizacja użytkownika (GPS → fallback do profilu) ---
   const { userLocation, requestLocation } = useMapUserLocation({
     profileCoords,
+    auto: autoLocate,
   });
 
   // --- Stan dla „Szukaj w tym obszarze" ---
@@ -270,6 +302,16 @@ export default function MapViewEnhanced({
           attribution='&copy; OpenStreetMap'
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
+        <ExternalFocus points={externalPoints} selectedId={selectedExternalId} />
+        {fitResults && <FitDiscoveryResults providers={providers} externalPoints={externalPoints} />}
+        {externalPoints.filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lng)).map((point, index) => (
+          <Marker key={`external-${point.id}`} position={[point.lat, point.lng]} icon={externalIcon}
+            title={`Firma zewnętrzna ${index + 1}`} eventHandlers={{ click: () => onExternalSelect?.(point.id) }}>
+            <Popup><div className="space-y-2"><p>Publiczna wizytówka firmy — nie profil Helpfli.</p>
+              <button type="button" className="min-h-[44px] text-indigo-700 underline" onClick={() => onExternalSelect?.(point.id)}>Pokaż dane firmy na Helpfli</button>
+            </div></Popup>
+          </Marker>
+        ))}
 
         {/* Niebieska kropka „ja" + przycisk centrowania */}
         <UserLocationLayer userLocation={userLocation} />
@@ -299,7 +341,7 @@ export default function MapViewEnhanced({
         {/* Usunięto MarkerClusterGroup - pinezki widoczne od razu */}
         {providers.map((p) => {
           return (
-          <Marker key={p.id} position={[p.lat, p.lng]} icon={providerIcon(p)}>
+          <Marker key={p.id} position={[p.lat, p.lng]} icon={providerIcon(p)} title={p.name || 'Wykonawca Helpfli'}>
               <Popup className="custom-popup">
                 <div className="w-[min(300px,calc(100vw-2rem))] min-w-0">
                   <div className="rounded-2xl overflow-hidden shadow-lg border border-slate-200 bg-white">
@@ -353,7 +395,7 @@ export default function MapViewEnhanced({
                       <div className="flex items-center gap-2 flex-wrap text-xs text-slate-600">
                         <span className="flex items-center gap-1">
                           <span>⭐</span>
-                          <span className="font-medium">{p.rating?.toFixed(1) || '4.5'}</span>
+                          <span className="font-medium">{Number.isFinite(p.rating) && p.rating >= 1 && p.rating <= 5 ? p.rating.toFixed(1) : 'Brak opinii'}</span>
                         </span>
                         {p.distanceKm != null && Number.isFinite(p.distanceKm) && (
                           <span className="flex items-center gap-1">

@@ -13,6 +13,7 @@ import ConciergeHistoryPanel from "./ConciergeHistoryPanel";
 import { onAI, closeAI } from "../../ai/chat/bus";
 import { companyAiChat } from "../../api/companies";
 import { useTelemetry } from "../../hooks/useTelemetry";
+import { useDiscoveryConfig } from "../../hooks/useDiscoveryConfig";
 import { extractAIReply, sanitizeHistoryContent } from "../../utils/extractAIReply";
 import useUserLocation, { wantsDeviceLocation } from "../../hooks/useUserLocation";
 import {
@@ -213,6 +214,7 @@ export default function UnifiedAIConcierge({
   const [companyResolved, setCompanyResolved] = useState(false);
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { config: discoveryConfig } = useDiscoveryConfig();
   const { trackSearch, trackProviderView, trackProviderContact, trackOrderFormStart } = useTelemetry();
   const messagesEndRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -951,6 +953,15 @@ export default function UnifiedAIConcierge({
   };
 
   const openProviderSearch = () => {
+    if (discoveryConfig?.enabled) {
+      const state = buildCreateOrderState();
+      navigate('/home?view=map&source=discovery', { state: {
+        discoveryAssistant: true,
+        discovery: { description: state.preFilled?.description || input || seedQuery || '', category: '', city: '' },
+      } });
+      if (mode === 'modal' && onClose) onClose();
+      return;
+    }
     const service = analysisResult?.matching?.service || analysisResult?.serviceCandidate?.code || '';
     navigate('/home?service=' + encodeURIComponent(service));
     if (mode === 'modal' && onClose) onClose();
@@ -1763,7 +1774,7 @@ export default function UnifiedAIConcierge({
                       </div>
                       <button
                         type="button"
-                        onClick={() => navigate('/home?service=' + encodeURIComponent(analysisResult.matching.service || analysisResult.serviceCandidate?.code || ''))}
+                        onClick={openProviderSearch}
                         className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
                       >
                         Pokaż więcej

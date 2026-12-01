@@ -1,5 +1,6 @@
 import { apiUrl } from "@/lib/apiUrl";
 import { useEffect, useMemo, useState } from "react";
+import DiscoveryAdminStatus from "../components/discovery/DiscoveryAdminStatus";
 
 function num(v) {
   const n = Number(v);
@@ -359,6 +360,7 @@ export default function AdminAnalytics() {
   return (
     <div className="max-w-6xl mx-auto p-3 sm:p-6 space-y-6">
       <h1 className="text-2xl font-bold">Admin Analytics</h1>
+      <DiscoveryAdminStatus />
       <p className="text-sm text-gray-600 max-w-3xl">
         Metryki biznesowe poniżej. Sekcja „Ruch i wyszukiwania” korzysta z telemetrii (zdarzenia po zgodzie na cookies;
         wyszukiwania na /home zapisują liczbę wyników — widać zapytania bez dopasowania).

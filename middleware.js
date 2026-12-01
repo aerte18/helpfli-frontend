@@ -32,6 +32,7 @@ function shouldBypass(path) {
 }
 
 export function isKnownAppPath(path) {
+  if (/^\/find(?:\/(confirm|unsubscribe))?\/?$/.test(String(path || ''))) return true;
   return KNOWN_APP_PATH.test(String(path || ''));
 }
 

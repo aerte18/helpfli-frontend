@@ -7,6 +7,9 @@ export default function Breadcrumbs() {
 
   // Specjalne mapowanie dla niektórych ścieżek
   const getLabel = (seg, path) => {
+    if (path === "/find") return "Znajdź pomoc";
+    if (path === "/find/confirm") return "Potwierdzenie adresu";
+    if (path === "/find/unsubscribe") return "Ustawienia wiadomości";
     // Dla /account/company pokaż "Panel firmy" zamiast "company"
     if (path === "/account/company") {
       return "Panel firmy";

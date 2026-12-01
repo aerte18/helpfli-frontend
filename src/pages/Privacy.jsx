@@ -104,6 +104,26 @@ export default function Privacy() {
           </li>
         </ul>
 
+        <p className="text-gray-800 mb-3">
+          <strong>Wyszukiwanie usług i miejscowości.</strong> Rozszerzona wyszukiwarka korzysta z danych GUS
+          (Portal Geostatystyczny) do wyboru miejscowości oraz, gdy źródła są włączone, z Brave Search i Google
+          Places UI Kit do wyszukiwania firm. Do zapytań o firmy trafia wybrany rodzaj usługi i miejscowość lub
+          obszar wyszukiwania, a nie surowy opis zadania ani dane kontaktowe. Komponenty Google działają
+          w przeglądarce i mogą przekazywać Google jej adres IP oraz informacje techniczne żądania.
+        </p>
+        <p className="text-gray-800 mb-4">
+          Gdy używana jest interpretacja AI, krótki opis potrzeby jest przekazywany do Anthropic (Claude),
+          przez tę samą integrację, która obsługuje czat Helpfli. Przed wysłaniem maskujemy rozpoznane adresy
+          e-mail, numery telefonów i adresy uliczne. Model pomaga wybrać kategorię i usługę; nie otrzymuje
+          dostępu do konta ani uprawnień do publikowania zleceń lub wykonywania płatności.
+        </p>
+        <p className="text-gray-800 mb-4">
+          Przycisk „Użyj mojej lokalizacji” wymaga zezwolenia przeglądarki. W celu podpowiedzenia pobliskich
+          miejscowości do GUS przekazujemy obszar wokół współrzędnych zaokrąglonych do dwóch miejsc po przecinku.
+          Nie wybieramy miejscowości automatycznie; możesz zawsze wpisać ją ręcznie. Publiczne wyniki miejscowości
+          są buforowane do 15 minut, a podpisany wybór do wyszukiwania jest ważny godzinę.
+        </p>
+
         <h2 className="text-2xl font-semibold mt-6 mb-3">§4 Okres przechowywania</h2>
         <p className="text-gray-800 mb-4">
           Przechowujemy dane przez czas korzystania z usług oraz przez okres wymagany przepisami (m.in. rachunkowych,

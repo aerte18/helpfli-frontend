@@ -16,6 +16,7 @@ import WelcomeCreditBanner from "../components/WelcomeCreditBanner";
 import { useProtectedUploadUrl } from '@/hooks/useProtectedUploadUrl';
 import TrustSignals from "../components/TrustSignals";
 import { clearOrderDraft, loadOrderDraft, saveOrderDraft } from "../utils/orderDraft";
+import { resolveOrderEntry } from "../utils/orderEntry";
 
 function ProtectedAttachmentThumbnail({ attachment }) {
   const { url, loading, error } = useProtectedUploadUrl(attachment?.url);
@@ -43,7 +44,8 @@ export default function CreateOrder() {
   const navigate = useNavigate();
   const { user, loading: authLoading } = useAuth();
   const locationState = useLocation();
-  const savedDraft = useMemo(() => loadOrderDraft(), []);
+  const initialEntry = useMemo(() => resolveOrderEntry(locationState.state, loadOrderDraft()), []);
+  const { savedDraft, preFilled, initialIsDirect, discoveryEntryId } = initialEntry;
 
   // parametry z URL i pre-wypełnione dane z profilu
   const serviceFromUrl = q.get("service") || q.get("search") || "";
@@ -51,9 +53,7 @@ export default function CreateOrder() {
   const descFromUrl = q.get("desc") || "";
   const acquisitionSource =
     q.get("source") || savedDraft?.acquisitionSource || "direct";
-  const preFilled = locationState.state?.preFilled || locationState.state?.prefill || {};
   const aiBrief = preFilled.aiBrief || locationState.state?.aiBrief || null;
-  const initialIsDirect = locationState.state?.direct || false;
   const mode = locationState.state?.mode || "order"; // "order" | "diy"
   const diySteps = preFilled.diySteps || [];
   const diyParts = preFilled.parts || [];
@@ -68,7 +68,7 @@ export default function CreateOrder() {
     preFilled.serviceDetails || savedDraft?.serviceDetails || ""
   ); // doprecyzowanie usługi (marka/model z AI)
   const [isOtherSubcategory, setIsOtherSubcategory] = useState(
-    Boolean(savedDraft?.isOtherSubcategory)
+    Boolean(preFilled.selectedCategory ? /^inne\b/i.test(preFilled.selectedCategory.subcategory || '') : savedDraft?.isOtherSubcategory)
   ); // czy wybrana podkategoria to "Inne"
   const [description, setDescription] = useState(
     preFilled.description || descFromUrl || savedDraft?.description || ""
@@ -113,7 +113,7 @@ export default function CreateOrder() {
   const [providerSearchQuery, setProviderSearchQuery] = useState("");
   const [providerSearchResults, setProviderSearchResults] = useState([]);
   const [showProviderSearch, setShowProviderSearch] = useState(false);
-  const [selectedCategory, setSelectedCategory] = useState(savedDraft?.selectedCategory || null);
+  const [selectedCategory, setSelectedCategory] = useState(preFilled.selectedCategory || savedDraft?.selectedCategory || null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [budget, setBudget] = useState(
@@ -252,6 +252,7 @@ export default function CreateOrder() {
         selectedProvider,
         isOtherSubcategory,
         acquisitionSource,
+        discoveryEntryId,
       });
       if (saved && !draftSaveTracked.current) {
         draftSaveTracked.current = true;
@@ -280,6 +281,7 @@ export default function CreateOrder() {
     selectedProvider,
     isOtherSubcategory,
     acquisitionSource,
+    discoveryEntryId,
     track,
   ]);
 
@@ -443,6 +445,7 @@ export default function CreateOrder() {
         selectedProvider,
         isOtherSubcategory,
         acquisitionSource,
+        discoveryEntryId,
       });
       track(EVENT_TYPES.ORDER_AUTH_REQUIRED, {
         source: acquisitionSource,
@@ -1137,6 +1140,7 @@ export default function CreateOrder() {
           <ServiceCategoryDropdown
             id="order-service"
             ariaLabel="Rodzaj pomocy — wybierz kategorię i usługę"
+            initialSelection={selectedCategory}
             onCategorySelect={(categoryData) => {
               setSelectedCategory(categoryData);
               setServiceMeta({

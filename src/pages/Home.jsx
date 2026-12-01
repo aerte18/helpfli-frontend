@@ -1,6 +1,6 @@
 import { apiUrl } from "@/lib/apiUrl";
-import { useEffect, useMemo, useState, useCallback } from "react";
-import { useNavigate, useSearchParams, Link } from "react-router-dom";
+import { useEffect, useMemo, useState, useCallback, lazy, Suspense } from "react";
+import { useNavigate, useSearchParams, useLocation, Link } from "react-router-dom";
 import { useTelemetry } from "../hooks/useTelemetry";
 import { UI } from "../i18n/pl_ui";
 import ServiceCategoryDropdown from "../components/ServiceCategoryDropdown";
@@ -111,7 +111,14 @@ function matchesSelectedServiceLabel(selected, haystack) {
   return tokens.some((t) => flat.some((h) => h.includes(t)));
 }
 
+const DiscoveryWorkspace = lazy(() => import('./Discovery'));
 export default function Home() {
+  const location = useLocation();
+  const isDiscovery = new URLSearchParams(location.search).get('source') === 'discovery';
+  if (isDiscovery) return <Suspense fallback={<p role="status">Przygotowuję mapę wyników…</p>}><DiscoveryWorkspace /></Suspense>;
+  return <MarketplaceHome />;
+}
+function MarketplaceHome() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [filters, setFilters] = useState({});
   const { trackSearch, trackFilterApplied, trackCategorySelected, trackProviderView, trackProviderCompare, trackClientApiError } = useTelemetry();

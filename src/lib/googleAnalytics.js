@@ -125,6 +125,10 @@ export function trackGaPageView(path, title) {
 
 /** Mapowanie wewnętrznej telemetrii → zdarzenia GA4 */
 const TELEMETRY_GA_MAP = {
+  discovery_search_submitted: (p) => ({ category: p.category }),
+  discovery_results_shown: (p) => ({ category: p.category, result_count: p.resultCount, result_status: p.status }),
+  discovery_result_clicked: (p) => ({ category: p.category, source: p.source }),
+  discovery_contact_intent: (p) => ({ category: p.category, source: p.source }),
   search: (p) => ({ search_term: p.query, result_count: p.resultCount }),
   provider_view: (p) => ({ provider_id: p.providerId, view_type: p.viewType }),
   provider_contact: (p) => ({ provider_id: p.providerId, contact_type: p.contactType }),

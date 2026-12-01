@@ -17,6 +17,7 @@ const DRAFT_FIELDS = [
   "selectedProvider",
   "isOtherSubcategory",
   "acquisitionSource",
+  "discoveryEntryId",
 ];
 
 function pickDraftFields(value = {}) {
@@ -24,6 +25,10 @@ function pickDraftFields(value = {}) {
     if (value[key] !== undefined) draft[key] = value[key];
     return draft;
   }, {});
+  if (result.discoveryEntryId !== undefined &&
+    (typeof result.discoveryEntryId !== 'string' || !/^[a-zA-Z0-9:-]{1,128}$/.test(result.discoveryEntryId))) {
+    delete result.discoveryEntryId;
+  }
   if (result.selectedProvider) {
     result.selectedProvider = {
       id: String(result.selectedProvider.id || "").slice(0, 64),

@@ -5,6 +5,8 @@ import { initOneSignal } from "./onesignal";
 import { hasMarketingConsent } from "./utils/consent";
 
 const LandingStart = lazy(() => import("./pages/LandingStart"));
+const Discovery = lazy(() => import("./pages/Discovery"));
+const DiscoveryEmailAction = lazy(() => import("./pages/DiscoveryEmailAction"));
 
 const Login = lazy(() => import("./pages/Login"));
 const Register = lazy(() => import("./pages/Register"));
@@ -274,6 +276,9 @@ function App() {
           <Routes>
         {/* Landing page jako strona główna */}
         <Route path="/" element={<LandingStart />} />
+        <Route path="/find" element={<Discovery />} />
+        <Route path="/find/confirm" element={<DiscoveryEmailAction key="confirm" />} />
+        <Route path="/find/unsubscribe" element={<DiscoveryEmailAction key="unsubscribe" />} />
 
                   {/* Public */}
           <Route path="/login" element={<Login />} />

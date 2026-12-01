@@ -13,6 +13,9 @@ import { onCLS, onINP, onFCP, onLCP, onTTFB } from 'web-vitals';
 import { hasAnalyticsConsent } from './utils/consent';
 import { initGoogleAnalytics } from './lib/googleAnalytics';
 import { initMicrosoftClarity } from './lib/microsoftClarity';
+import { captureDiscoveryToken } from './utils/discoveryToken';
+
+captureDiscoveryToken();
 
 function normalizeLegacyOrderTabUrl() {
   const { pathname, search } = window.location;
