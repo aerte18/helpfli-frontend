@@ -685,6 +685,11 @@ function MarketplaceHome() {
   const currentExternalUi = useMemo(() => externalUi?.requestKey === externalRequestKey ? externalUi
     : externalRequestKey ? mergePlacesUi(externalUi, { requestKey: externalRequestKey, status: 'loading', count: 0, points: [] }) : null,
     [externalUi, externalRequestKey]);
+  const googleLoading = Boolean(externalSearch.showResults && externalRequestKey && currentExternalUi?.status === 'loading');
+  useEffect(() => {
+    // UI Kit does not fetch/render results inside a display:none result panel.
+    if (viewMode === 'map' && googleLoading) setIsProviderListExpanded(true);
+  }, [viewMode, googleLoading]);
   const externalPoints = useMemo(() => externalSearch.showResults ? [
     ...(currentExternalUi?.points || []),
     ...(externalSearch.data?.businesses || []).filter(b => b.position).map(b => ({ id: `web:${b.sourceId}`, ...b.position })),
@@ -957,7 +962,7 @@ function MarketplaceHome() {
         viewMode={viewMode} onViewChange={setViewMode} mobile={isMobileViewport}
         expanded={isProviderListExpanded} onExpandedChange={setIsProviderListExpanded}
         hidePanel={showAdvancedFilters} dockTop={mapProviderDockTopPx}
-        providers={list} visibleProviders={providersInList} externalSearch={externalSearch} externalCount={currentExternalUi?.count || 0} externalNotice={externalNotice}
+        providers={list} visibleProviders={providersInList} externalSearch={externalSearch} externalCount={currentExternalUi?.count || 0} externalNotice={externalNotice} googleLoading={googleLoading}
         areaPrompt={areaPending ? <MarketplaceAreaPrompt floating mode={area.draft.mode} radiusKm={maxDistance}
           busy={mapLoading || externalSearch.status === 'loading'} onApply={applySearchArea} /> : null}
         selectedExternalId={selectedExternalId} onExternalSelect={onExternalSelect} onExternalClose={onExternalClose} onExternalStatus={onExternalStatus}

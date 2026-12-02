@@ -7,7 +7,7 @@ const own = { _id: '012345678901234567890123', name: 'Firma Helpfli Testowa', se
 const browserErrors = new WeakMap<Page, string[]>();
 test.beforeEach(({ page }) => { const errors: string[] = []; browserErrors.set(page, errors); page.on('pageerror', error => errors.push(error.message)); });
 test.afterEach(({ page }) => { expect(browserErrors.get(page)).toEqual([]); });
-async function prepare(page: Page, options: { enabled?: boolean; failure?: boolean; deniedGps?: boolean; empty?: boolean; quota?: boolean; uiError?: boolean } = {}) {
+async function prepare(page: Page, options: { enabled?: boolean; failure?: boolean; deniedGps?: boolean; empty?: boolean; quota?: boolean; uiError?: boolean; lazyUi?: boolean } = {}) {
   const requests: any[] = [], native: URL[] = [], ai: any[] = [];
   const controls = { failure: Boolean(options.failure), quota: Boolean(options.quota), hold: false, release: undefined as undefined | (() => void) };
   const saved = { ...process.env };
@@ -19,7 +19,7 @@ async function prepare(page: Page, options: { enabled?: boolean; failure?: boole
     if (['127.0.0.1', 'localhost'].includes(url.hostname) || url.pathname.startsWith('/api/')) return route.continue();
     return route.abort();
   });
-  await page.addInitScript(({ denied, uiError }) => {
+  await page.addInitScript(({ denied, uiError, lazyUi }) => {
     localStorage.setItem('qs_consent_v2', JSON.stringify({ necessary: true, analytics: false, marketing: false, preferences: false, updatedAt: new Date().toISOString(), version: 2 }));
     sessionStorage.setItem('helpfli.founding_popup.shown_this_session', '1');
     Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition: (ok: any, fail: any) => denied ? fail({ code: 1 }) : ok({ coords: { latitude: 49.4775, longitude: 20.032 } }) } });
@@ -40,7 +40,16 @@ async function prepare(page: Page, options: { enabled?: boolean; failure?: boole
           search.append(button); search.dispatchEvent(new Event('gmp-load'));
         };
         if ((window as any).__delayUi) ((window as any).__pendingUi ||= []).push(complete);
-        else complete();
+        else if (lazyUi) {
+          const waitForVisible = () => {
+            if (!search.isConnected) return;
+            const rect = search.getBoundingClientRect();
+            const scroller = search.closest('[data-marketplace-results]')?.firstElementChild?.getBoundingClientRect();
+            if (rect.width > 0 && rect.height > 0 && (!scroller || rect.top < scroller.bottom && rect.bottom > scroller.top)) complete();
+            else requestAnimationFrame(waitForVisible);
+          };
+          search.style.minHeight = '100px'; requestAnimationFrame(waitForVisible);
+        } else complete();
       }
     }
     class DetailsRequest extends HTMLElement {
@@ -49,7 +58,7 @@ async function prepare(page: Page, options: { enabled?: boolean; failure?: boole
     customElements.define('gmp-place-text-search-request', SearchRequest);
     customElements.define('gmp-place-details-place-request', DetailsRequest);
     (window as any).google = { maps: { importLibrary: async () => ({}) } };
-  }, { denied: Boolean(options.deniedGps), uiError: Boolean(options.uiError) });
+  }, { denied: Boolean(options.deniedGps), uiError: Boolean(options.uiError), lazyUi: Boolean(options.lazyUi) });
   await page.route('**/api/**', async route => {
     const url = new URL(route.request().url()), path = url.pathname;
     let data: any = {};
@@ -181,11 +190,14 @@ test('external source failure leaves the existing Helpfli profiles usable', asyn
   await expect(page.locator('[data-provider-source="helpfli"]')).toHaveCount(2);
 });
 
-test('direct map entry loads external pins without opening the result panel', async ({ page }) => {
-  const data = await prepare(page);
+test('direct map entry reveals the native lazy widget automatically, then allows collapsing without losing pins', async ({ page }) => {
+  const data = await prepare(page, { lazyUi: true });
   await page.goto('/home?view=map&service=hydraulika');
   await expect(page.locator('.external-provider-pin')).toHaveCount(1);
+  await expect(page.locator('[data-marketplace-results]')).toBeVisible();
+  await page.getByRole('button', { name: 'Zwiń listę wykonawców', exact: true }).click();
   await expect(page.locator('[data-marketplace-results]')).toBeHidden();
+  await expect(page.locator('.external-provider-pin')).toHaveCount(1);
   await showResults(page);
   await expect(page.getByRole('button', { name: 'Zewnętrzna Firma Google' })).toBeVisible();
   expect(data.requests).toHaveLength(1);

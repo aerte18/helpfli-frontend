@@ -12,6 +12,7 @@ export default function ExternalPlaces({ request, onSelect, onStatus, attempt = 
     let active = true;
     let element;
     let timeout;
+    let revealFrame;
     const publish = next => { if (active) { setStatus(next.status); onStatus({ ...next, requestKey }); } };
     publish({ status: 'loading', count: 0, points: [] });
     const start = setTimeout(async () => {
@@ -39,12 +40,22 @@ export default function ExternalPlaces({ request, onSelect, onStatus, attempt = 
           if (active && typeof event.place?.id === 'string') onSelect(event.place.id);
         });
         host.current.replaceChildren(element);
+        revealFrame = requestAnimationFrame(() => {
+          if (!active) return;
+          const panel = host.current?.closest('[data-marketplace-results]');
+          const scroller = panel?.firstElementChild;
+          // A long Helpfli list must not leave the native Google widget outside
+          // the visible scroll area while its lazy request is waiting to start.
+          if (panel && scroller && getComputedStyle(panel).position === 'fixed' && panel.getBoundingClientRect().height > 0) {
+            scroller.scrollTop += host.current.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 55;
+          }
+        });
         timeout = setTimeout(() => publish({ status: 'unavailable', count: 0, points: [] }), 12000);
         // Last property starts precisely one search, after handlers are installed.
         query.textQuery = currentRequest[0];
       } catch (_) { publish({ status: 'unavailable', count: 0, points: [] }); }
     }, 0);
-    return () => { active = false; clearTimeout(start); clearTimeout(timeout); element?.remove(); };
+    return () => { active = false; clearTimeout(start); clearTimeout(timeout); cancelAnimationFrame(revealFrame); element?.remove(); };
   }, [requestKey, attempt, onSelect, onStatus]);
 
   return <div className="min-w-0 space-y-3">

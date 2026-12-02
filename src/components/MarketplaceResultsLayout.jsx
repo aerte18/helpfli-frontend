@@ -7,17 +7,18 @@ import { isExternalResource } from '../utils/externalBusiness';
 
 export default function MarketplaceResultsLayout({ viewMode, onViewChange, mobile, expanded, onExpandedChange, toolbar, map,
   providers, visibleProviders, externalSearch, externalCount = 0, selectedExternalId, onExternalSelect, onExternalClose, onExternalStatus,
-  onSelect, onQuote, onCompare, comparedIds, onClear, service, searchLocation, showAll, onShowAll, dockTop, hidePanel, areaPrompt, externalNotice }) {
+  onSelect, onQuote, onCompare, comparedIds, onClear, service, searchLocation, showAll, onShowAll, dockTop, hidePanel, areaPrompt, externalNotice, googleLoading = false }) {
   const mapMode = viewMode === 'map';
+  const panelExpanded = expanded || googleLoading;
   const externalTotal = externalSearch.showResults ? (externalSearch.data?.businesses || []).filter(b => !isExternalResource(b)).length + externalCount : 0;
   const total = providers.length + externalTotal;
   return <div data-marketplace-layout className={mapMode ? 'qs-home-map-shell' : `mx-auto mt-4 grid max-w-6xl gap-6 px-4 pb-24 ${viewMode === 'split' ? 'lg:grid-cols-[1.1fr_520px]' : 'grid-cols-1'}`}>
     <div style={!mapMode ? { display: 'none' } : undefined} className="qs-home-map-shell-interactive z-30 shrink-0 border-b border-slate-200/40 bg-white/90 backdrop-blur-md">{toolbar}</div>
     <div data-marketplace-results className={mapMode
       ? `qs-home-map-shell-interactive fixed z-40 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl ${mobile ? 'left-0 right-0 qs-home-map-sheet max-h-[55vh]' : 'right-4 bottom-4 w-96'}`
-      : 'min-w-0 space-y-3'} style={mapMode ? { top: mobile ? undefined : dockTop, display: expanded && !hidePanel ? undefined : 'none' } : undefined}>
+      : 'min-w-0 space-y-3'} style={mapMode ? { top: mobile ? undefined : dockTop, display: panelExpanded && !hidePanel ? undefined : 'none' } : undefined}>
       <div className={mapMode ? 'max-h-full space-y-3 overflow-y-auto p-3' : 'space-y-3'} style={mapMode ? { maxHeight: mobile ? '50vh' : `calc(100dvh - ${dockTop + 24}px)` } : undefined}>
-        {mapMode && <button type="button" className="sticky top-0 z-10 min-h-[44px] w-full rounded-lg border bg-white px-3 py-2 text-sm" onClick={() => onExpandedChange(false)}>Zwiń listę wykonawców</button>}
+        {mapMode && <button type="button" disabled={googleLoading} className="sticky top-0 z-10 min-h-[44px] w-full rounded-lg border bg-white px-3 py-2 text-sm disabled:text-slate-500" onClick={() => onExpandedChange(false)}>{googleLoading ? 'Wczytuję firmy Google — za chwilę zwiniesz listę' : 'Zwiń listę wykonawców'}</button>}
         <p aria-live="polite" className="text-sm font-medium text-slate-800">Helpfli: {providers.length} · Wyniki zewnętrzne: {externalTotal}</p>
         <p className="text-xs text-slate-600">Profile Helpfli są wyróżnione. Odznaka weryfikacji i oznaczenie płatnej promocji są niezależne od samej rejestracji.</p>
         {(mapMode ? providers : visibleProviders).map(p => <div key={p.id} data-provider-source="helpfli" className="min-w-0 space-y-1">
@@ -52,6 +53,6 @@ export default function MarketplaceResultsLayout({ viewMode, onViewChange, mobil
       {!mobile && <button type="button" aria-label="Pokaż listę i mapę" className="min-h-[44px] rounded-lg border px-3" onClick={() => onViewChange('split')}>Lista i mapa</button>}
     </div>
     {viewMode !== 'list' && !hidePanel && areaPrompt}
-    {mapMode && !hidePanel && !expanded && !areaPrompt && <button type="button" aria-expanded={expanded} className={`qs-home-map-shell-interactive fixed z-[45] flex min-h-[44px] items-center gap-2 rounded-full border bg-white px-4 py-2 text-sm shadow ${mobile ? 'left-3 qs-fixed-guest-near-bottom' : 'right-4'}`} style={!mobile ? { top: dockTop + 4 } : undefined} onClick={() => onExpandedChange(!expanded)}><Users className="h-4 w-4" aria-hidden />Wyniki ({total}) +</button>}
+    {mapMode && !hidePanel && !panelExpanded && !areaPrompt && <button type="button" aria-expanded={panelExpanded} className={`qs-home-map-shell-interactive fixed z-[45] flex min-h-[44px] items-center gap-2 rounded-full border bg-white px-4 py-2 text-sm shadow ${mobile ? 'left-3 qs-fixed-guest-near-bottom' : 'right-4'}`} style={!mobile ? { top: dockTop + 4 } : undefined} onClick={() => onExpandedChange(!expanded)}><Users className="h-4 w-4" aria-hidden />Wyniki ({total}) +</button>}
   </div>;
 }
