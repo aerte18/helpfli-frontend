@@ -126,7 +126,7 @@ function SeasonalServicesCarousel({ railRef, canScrollLeft, canScrollRight, onSc
   );
 }
 
-export default function SeasonalBanner() {
+export default function SeasonalBanner({ compact = false }) {
   const season = useMemo(() => currentSeason(), []);
   const railRef = useRef(null);
   const [services, setServices] = useState(() =>
@@ -250,6 +250,24 @@ export default function SeasonalBanner() {
     })();
   }, [season]);
 
+
+  if (compact && services.length) return <section aria-label="Sezonowe usługi">
+    <div className="mb-4 flex flex-wrap items-center gap-3">
+      <h2 className="text-xl font-bold tracking-tight text-slate-950 sm:text-2xl">Sezonowe usługi</h2>
+      <span className="rounded-full bg-sky-100 px-3 py-1 text-xs font-medium text-indigo-700">{SEASON_NAMES[season]}</span>
+    </div>
+    <div className="grid grid-cols-3 gap-2 sm:gap-3" data-testid="landing-seasonal-services">{services.slice(0, 3).map((service, index) => {
+      const label = /kominiarz/.test(service.slug) ? 'Kominiarz' : /odsniezanie/.test(service.slug) ? 'Odśnieżanie'
+        : /regulacja-serwis-instalacji/.test(service.slug) ? 'Serwis ogrzewania' : service.title;
+      return <Link key={service.slug} to={`/home?view=map&service=${encodeURIComponent(service.slug)}`} title={service.title}
+        className="flex min-h-[116px] min-w-0 flex-col items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-2 py-3 text-center transition hover:border-indigo-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 sm:min-h-[128px]">
+        <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full sm:h-12 sm:w-12 ${['bg-amber-100', 'bg-emerald-100', 'bg-sky-100'][index % 3]}`}>
+          <CategoryIcon icon={service.icon} className="h-5 w-5 text-blue-900 sm:h-6 sm:w-6" aria-hidden />
+        </span>
+        <span className="line-clamp-2 min-h-[2.75em] text-[11px] font-medium leading-snug text-slate-950 min-[360px]:text-xs sm:text-sm">{label}</span>
+      </Link>;
+    })}</div>
+  </section>;
 
   if (loading) {
     return (

@@ -2,6 +2,7 @@ import { apiUrl } from "@/lib/apiUrl";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { CATEGORY_ICONS } from "./icons/HelpfliCategoryIcons";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { Link } from "react-router-dom";
 
 // Fallback kafelków – pokażemy konkretne, chwytliwe przypadki użycia
 const DEFAULT = [
@@ -24,7 +25,7 @@ const DEFAULT = [
   { key: "auto_mobilne", label: "Auto – pomoc drogowa", icon: CATEGORY_ICONS.auto_mobilne, serviceSlug: "auto-mobilne", parentSlug: "auto-mobilne" },
 ];
 
-export default function PopularServices({ onPick, services = null }) {
+export default function PopularServices({ onPick, services = null, compact = false }) {
   const [popularServices, setPopularServices] = useState(DEFAULT);
   const [loading, setLoading] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
@@ -33,6 +34,7 @@ export default function PopularServices({ onPick, services = null }) {
 
   // Pobierz popularne usługi z API
   useEffect(() => {
+    if (services) return undefined;
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 5000);
 
@@ -93,7 +95,7 @@ export default function PopularServices({ onPick, services = null }) {
       clearTimeout(timeoutId);
       controller.abort();
     };
-  }, []);
+  }, [services]);
 
   const list = useMemo(() => {
     if (services) return services; // Jeśli przekazano services jako prop
@@ -122,6 +124,23 @@ export default function PopularServices({ onPick, services = null }) {
       scrollRef.current.scrollBy({ left: 200, behavior: 'smooth' });
     }
   };
+
+  if (compact) return <section aria-label="Popularne usługi">
+    <div className="mb-3 flex items-center justify-between gap-2">
+      <h2 className="text-xl font-bold tracking-tight text-slate-950 sm:text-2xl">Popularne usługi</h2>
+      <Link to="/services" className="inline-flex min-h-[44px] shrink-0 items-center gap-1 text-xs font-medium text-indigo-600 hover:underline sm:text-sm">Wszystkie <ChevronRight className="h-4 w-4" aria-hidden /></Link>
+    </div>
+    <div className="grid grid-cols-3 gap-2 sm:gap-3" data-testid="landing-popular-services">{list.slice(0, 6).map((service, index) => {
+      const Icon = service.icon;
+      return <button key={service.key} type="button" className="flex min-h-[104px] min-w-0 flex-col items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-1 py-3 transition hover:border-indigo-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 sm:min-h-[120px]"
+        onClick={() => onPick?.({ label: service.label, slug: service.serviceSlug || service.slug || service.key, parentSlug: service.parentSlug }, true)}>
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full sm:h-12 sm:w-12" style={{ backgroundColor: iconBgColors[index % iconBgColors.length] }}>
+          {Icon && <Icon className="h-5 w-5 text-blue-900 sm:h-6 sm:w-6" strokeWidth={1.75} aria-hidden />}
+        </span>
+        <span className="text-center text-[11px] font-medium leading-snug text-slate-950 min-[360px]:text-xs sm:text-sm">{service.label}</span>
+      </button>;
+    })}</div>
+  </section>;
 
   if (loading) {
     return (

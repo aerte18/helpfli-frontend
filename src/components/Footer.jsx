@@ -4,8 +4,25 @@ import { companyPublicInfo } from "../legal/companyPublicInfo";
 import SocialMediaLinks from "./SocialMediaLinks";
 import { openPrivacySettings } from "../utils/consent";
 
-export default function Footer() {
+export default function Footer({ compact = false }) {
   const c = companyPublicInfo;
+  if (compact) return <footer role="contentinfo" className="border-t border-slate-200 bg-white" aria-label="Linki i kontakt Helpfli">
+    <div className="mx-auto max-w-3xl px-4 py-5 sm:px-6 sm:py-7">
+      <nav className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-slate-600 sm:text-sm" aria-label="Pomoc i dokumenty">
+        {[
+          ['/contact', 'Pomoc i kontakt'], ['/prywatnosc', 'Prywatność'],
+          ['/regulamin', 'Regulamin'], ['/help', 'Bezpieczeństwo płatności'],
+          ['/dane-firmy', 'Dane operatora'], ['/cennik', 'Cennik i opłaty'],
+        ].map(([to, label]) => <Link key={to} to={to} className="inline-flex min-h-[44px] items-center hover:text-indigo-700 hover:underline">{label}</Link>)}
+        <button type="button" onClick={openPrivacySettings} className="min-h-[44px] text-left hover:text-indigo-700 hover:underline">Ustawienia prywatności</button>
+        <Link to="/help" className="inline-flex min-h-[44px] items-center hover:text-indigo-700 hover:underline">Centrum pomocy</Link>
+      </nav>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-4 text-[11px] text-slate-500">
+        <span>© {new Date().getFullYear()} {c.brand}</span>
+        <a className="inline-flex min-h-[44px] items-center hover:text-indigo-700 hover:underline" href={`mailto:${c.emailContact}`}>{c.emailContact}</a>
+      </div>
+    </div>
+  </footer>;
   return (
     <footer className="bg-white border-t border-gray-200">
       <div className="max-w-7xl mx-auto px-4 py-8">

@@ -102,9 +102,9 @@ async function applyMapRadius(page: Page, radius: number) {
 test('original landing has direct Home and existing AI, without the second discovery form', async ({ page }) => {
   const data = await prepare(page);
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Opisz problem z AI', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Rozwiąż z AI', exact: true })).toBeVisible();
   await expect(page.getByLabel('W czym potrzebujesz pomocy?', { exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Najpierw zobacz mapę wykonawców', exact: true }).click();
+  await page.getByRole('button', { name: 'Znajdź na mapie wykonawców', exact: true }).click();
   await expect.poll(() => new URL(page.url()).searchParams.get('source')).toBe('landing_map');
   await expect(page.locator('.leaflet-container')).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'Wszystkie filtry', exact: true })).toBeVisible();
@@ -173,7 +173,7 @@ test('existing AI conversation opens the original Home even with zero registered
   await context.grantPermissions(['geolocation']);
   const data = await prepare(page, { empty: true });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Opisz problem z AI', exact: true }).click();
+  await page.getByRole('button', { name: 'Rozwiąż z AI', exact: true }).click();
   const input = page.getByPlaceholder('Krótko opisz problem lub dodaj zdjęcie/film…');
   await input.fill('Szukam hydraulika w Nowym Targu'); await input.press('Enter');
   await page.getByRole('button', { name: 'Pokaż mapę i wszystkie źródła', exact: true }).click();
@@ -476,7 +476,7 @@ test('applied city radius filters and list view survive a refresh', async ({page
 
 test('AI order at a provider card selects that provider instead of the previous draft', async ({page,context}) => {
   await context.grantPermissions(['geolocation']);await prepare(page);
-  await page.goto('/');await page.getByRole('button',{name:'Opisz problem z AI',exact:true}).click();
+  await page.goto('/');await page.getByRole('button',{name:'Rozwiąż z AI',exact:true}).click();
   const input=page.getByPlaceholder('Krótko opisz problem lub dodaj zdjęcie/film…');await input.fill('Szukam hydraulika w Nowym Targu');await input.press('Enter');
   await page.getByRole('button',{name:'Zlecenie',exact:true}).first().click();
   await expect(page.getByText(`Wybrany wykonawca: ${own.name}`,{exact:true})).toBeVisible();
@@ -496,9 +496,121 @@ test('directories stay outside provider cards and provider counts', async ({page
 
 test('mobile landing keeps the three entry actions on screen without floating overlays',async({page})=>{
  await page.setViewportSize({width:390,height:844});await prepare(page);await page.goto('/');
- await expect(page.getByRole('button',{name:'Opisz problem z AI',exact:true})).toBeInViewport();
- await expect(page.getByRole('button',{name:'Najpierw zobacz mapę wykonawców',exact:true})).toBeInViewport();
+ await expect(page.getByRole('button',{name:'Rozwiąż z AI',exact:true})).toBeInViewport();
+ await expect(page.getByRole('button',{name:'Znajdź na mapie wykonawców',exact:true})).toBeInViewport();
  await expect(page.locator('[data-qs-guest-mobile-cta]')).toHaveCount(0);
  await expect(page.getByTestId('ai-fab')).toBeHidden();
  await page.screenshot({path:test.info().outputPath('landing-mobile-actions.png')});
+});
+
+for (const viewport of [{width:320,height:640},{width:390,height:844},{width:768,height:1024},{width:1440,height:900}]) {
+ test(`simple landing keeps three aligned action cards at ${viewport.width}px`,async({page})=>{
+  await page.setViewportSize(viewport);const data=await prepare(page);await page.goto('/');
+  const cards=page.getByTestId('landing-actions').getByRole('button');await expect(cards).toHaveCount(3);
+  for(const card of await cards.all())await expect(card).toBeInViewport();
+  const boxes=await cards.evaluateAll(elements=>elements.map(e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,right:r.right,width:r.width};}));
+  expect(Math.max(...boxes.map(b=>b.y))-Math.min(...boxes.map(b=>b.y))).toBeLessThan(1);
+  expect(boxes.every(b=>b.width>=80&&b.right<=viewport.width)).toBe(true);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
+  const toggle=await page.getByRole('group',{name:'Dla kogo szukasz?'}).boundingBox();
+  expect(Math.abs(toggle!.x+toggle!.width/2-viewport.width/2)).toBeLessThan(2);
+  await expect(page.getByTestId('landing-popular-services').getByRole('button')).toHaveCount(6);
+  await expect(page.getByTestId('landing-popular-services').getByRole('button',{name:'Hydraulik',exact:true}).locator('svg.lucide-wrench')).toHaveCount(1);
+  await expect(page.getByTestId('landing-seasonal-services').getByRole('link')).toHaveCount(3);
+  await expect(page.getByRole('heading',{name:'Dlaczego Helpfli?',exact:true})).toHaveCount(0);
+  await expect(page.locator('details#faq')).not.toHaveAttribute('open','');
+  expect(data.requests).toHaveLength(0);expect(data.ai).toHaveLength(0);
+  await page.screenshot({path:test.info().outputPath(`simple-landing-${viewport.width}.png`),fullPage:true});
+ });
+}
+
+test('audience switch changes actual actions and information without making searches',async({page})=>{
+ const data=await prepare(page);await page.goto('/');
+ await page.getByRole('button',{name:'Jestem wykonawcą',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Jestem wykonawcą',exact:true})).toHaveAttribute('aria-pressed','true');
+ await expect(page.getByRole('heading',{level:1})).toContainText('Pozyskuj zlecenia');
+ await expect(page.getByRole('button',{name:'Przejdź do zleceń',exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Zapytaj Asystenta AI',exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Uzupełnij profil wykonawcy',exact:true})).toBeVisible();
+ await expect(page.getByTestId('landing-popular-services')).toHaveCount(0);
+ await page.locator('#faq > summary').click();
+ await page.getByText('Czy AI wysyła oferty za mnie?',{exact:true}).click();
+ await expect(page.getByText('Asystent pomaga przygotować treść i wycenę.',{exact:false})).toBeVisible();
+ await page.getByRole('button',{name:'Szukam pomocy',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Dodaj zlecenie bezpłatnie',exact:true})).toBeVisible();
+ await expect(page.getByTestId('landing-popular-services')).toBeVisible();
+ expect(data.requests).toHaveLength(0);expect(data.ai).toHaveLength(0);
+});
+
+for(const [button,next] of [['Przejdź do zleceń','/provider-home'],['Zapytaj Asystenta AI','/provider-home'],['Uzupełnij profil wykonawcy','/account?tab=profile']]) {
+ test(`guest provider action ${button} has a working registration destination`,async({page})=>{
+  const data=await prepare(page);await page.goto('/');
+  await page.getByRole('button',{name:'Jestem wykonawcą',exact:true}).click();
+  await page.getByRole('button',{name:button,exact:true}).click();
+  await expect.poll(()=>new URL(page.url()).pathname).toBe('/register');
+  expect(new URL(page.url()).searchParams.get('role')).toBe('provider');
+  expect(new URL(page.url()).searchParams.get('next')).toBe(next);
+  expect(data.ai).toHaveLength(0);
+ });
+}
+
+test('compact information and footer retain help, legal and consent controls',async({page})=>{
+ await prepare(page);await page.goto('/');
+ await page.locator('#jak-to-dziala > summary').click();
+ await expect(page.getByText('Potwierdź z wykonawcą zakres, termin i cenę.',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Zobacz pełną instrukcję',exact:true}).click();
+ await expect(page.getByRole('dialog')).toBeVisible();await page.keyboard.press('Escape');
+ await page.locator('#faq > summary').click();
+ await page.getByText('Czy dodanie zlecenia jest bezpłatne?',{exact:true}).click();
+ await expect(page.getByText('Tak. Dodanie zlecenia i porównanie otrzymanych ofert',{exact:false})).toBeVisible();
+ const footer=page.getByRole('contentinfo',{name:'Linki i kontakt Helpfli'});
+ for(const [name,path] of [['Pomoc i kontakt','/contact'],['Prywatność','/prywatnosc'],['Regulamin','/regulamin'],['Bezpieczeństwo płatności','/help'],['Dane operatora','/dane-firmy'],['Cennik i opłaty','/cennik']])await expect(footer.getByRole('link',{name,exact:true})).toHaveAttribute('href',path);
+ await expect(footer.getByRole('button',{name:'Ustawienia prywatności',exact:true})).toBeVisible();
+ const schema=await page.locator('script[type="application/ld+json"]').evaluateAll(nodes=>nodes.map(n=>JSON.parse(n.textContent||'{}')).find(s=>s['@graph']?.some(n=>n['@type']==='FAQPage')));
+ expect(schema['@graph'].find(n=>n['@type']==='FAQPage').mainEntity).toHaveLength(4);
+});
+
+test('compact popular and seasonal shortcuts open the original map with their service',async({page})=>{
+ await prepare(page);await page.goto('/');
+ await page.getByTestId('landing-popular-services').getByRole('button',{name:'Hydraulik',exact:true}).click();
+ await expect.poll(()=>new URL(page.url()).pathname).toBe('/home');
+ expect(new URL(page.url()).searchParams.get('service')).toBe('hydraulika');
+ expect(new URL(page.url()).searchParams.get('view')).toBe('map');
+ await page.goto('/');
+ const seasonal=page.getByTestId('landing-seasonal-services').getByRole('link').first();
+ const destination=await seasonal.getAttribute('href');await seasonal.click();
+ await expect.poll(()=>new URL(page.url()).pathname).toBe('/home');
+ expect(new URL(page.url()).searchParams.get('service')).toBe(new URL(destination!,'http://local').searchParams.get('service'));
+});
+
+test('signed-in provider opens existing AI from a card without an extra floating launcher',async({page})=>{
+ await prepare(page);
+ const provider={...own,role:'provider',onboardingCompleted:true};
+ await page.addInitScript(user=>{localStorage.setItem('token','synthetic-test-token');localStorage.setItem('user',JSON.stringify(user));},provider);
+ await page.route('**/api/auth/me',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(provider)}));
+ await page.goto('/');
+ await expect(page.getByRole('heading',{level:1})).toContainText('Pozyskuj zlecenia');
+ await expect(page.getByTestId('provider-ai-fab')).toBeHidden();
+ await page.getByRole('button',{name:'Zapytaj Asystenta AI',exact:true}).click();
+ await expect(page.getByPlaceholder('Zadaj pytanie...', {exact:true})).toBeVisible();
+ await expect(page.getByPlaceholder('Zadaj pytanie...', {exact:true})).toHaveValue('Pomóż mi przygotować lepszą ofertę.');
+});
+
+test('simple landing retains a saved order and supports keyboard navigation',async({page})=>{
+ const data=await prepare(page);
+ await page.addInitScript(()=>localStorage.setItem('helpfli_order_draft_v1',JSON.stringify({version:1,savedAt:Date.now(),expiresAt:Date.now()+60000,draft:{description:'Naprawa cieknącego kranu',location:'Nowy Targ'}})));
+ await page.goto('/');
+ const saved=page.getByRole('complementary',{name:'Zapisane zlecenie'});
+ await expect(saved).toBeVisible();
+ const provider=page.getByRole('button',{name:'Jestem wykonawcą',exact:true});
+ await provider.focus();await page.keyboard.press('Enter');
+ await expect(provider).toHaveAttribute('aria-pressed','true');await expect(saved).toHaveCount(0);
+ await page.getByRole('button',{name:'Szukam pomocy',exact:true}).focus();await page.keyboard.press('Space');
+ await expect(saved).toBeVisible();
+ const faq=page.locator('#faq > summary');await faq.focus();await page.keyboard.press('Enter');
+ await expect(page.locator('#faq')).toHaveAttribute('open','');
+ await saved.getByRole('link',{name:'Dokończ zlecenie',exact:true}).click();
+ await expect.poll(()=>new URL(page.url()).searchParams.get('resume')).toBe('1');
+ await expect(page.getByPlaceholder('Napisz, jaka pomoc jest potrzebna...')).toHaveValue('Naprawa cieknącego kranu');
+ expect(data.requests).toHaveLength(0);expect(data.ai).toHaveLength(0);
 });

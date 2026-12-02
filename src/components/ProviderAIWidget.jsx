@@ -298,7 +298,7 @@ export default function ProviderAIWidget() {
       <AiFabLauncher
         testId="provider-ai-fab"
         variant="provider"
-        hidden={open || isMapImmersive}
+        hidden={open || isMapImmersive || location.pathname === '/'}
         teaser={teaser}
         label="Zapytaj AI"
         onClick={handleOpen}
