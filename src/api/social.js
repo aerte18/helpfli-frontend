@@ -47,9 +47,7 @@ export async function createPortfolioItem(data) {
 }
 
 export async function getPortfolio(providerId) {
-  const res = await fetch(`${API_URL}/api/social/portfolio/${providerId}`, {
-    headers: getAuthHeaders(),
-  });
+  const res = await fetch(`${API_URL}/api/social/portfolio/${encodeURIComponent(providerId)}`);
   if (!res.ok) throw new Error('Błąd pobierania portfolio');
   return res.json();
 }

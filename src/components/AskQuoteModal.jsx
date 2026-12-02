@@ -1,11 +1,13 @@
 import { apiUrl } from "@/lib/apiUrl";
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { loadQuoteDraft, saveQuoteDraft, clearQuoteDraft } from '../utils/quoteDraft';
 import { useNavigate } from "react-router-dom";
 import { X, MessageSquare, DollarSign, Clock } from "lucide-react";
 import ModalDialog from "./ui/ModalDialog";
 
+const readToken = () => { try { return localStorage.getItem('token'); } catch { return null; } };
 const authHeaders = () => {
-  const token = localStorage.getItem("token");
+  const token = readToken();
   return {
     "Content-Type": "application/json",
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -19,12 +21,24 @@ export default function AskQuoteModal({ open, onClose, provider, service }) {
   const [preferredTime, setPreferredTime] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const providerId = provider?._id || provider?.id;
+  useEffect(() => {
+    if (!open) return;
+    const saved = loadQuoteDraft(providerId);
+    setDescription(saved?.description || ''); setBudget(saved?.budget || ''); setPreferredTime(saved?.preferredTime || ''); setError('');
+  }, [open, providerId]);
+  const continueWithAccount = (login = false) => {
+    if (!saveQuoteDraft(providerId, { description, budget, preferredTime, serviceId: service })) { setError('Nie można zapisać treści na tym urządzeniu. Skopiuj opis i włącz pamięć witryny przed logowaniem.'); return; }
+    const next = `/provider/${encodeURIComponent(providerId)}?quote=1`;
+    onClose?.(); navigate(`/${login ? 'login' : 'register'}?next=${encodeURIComponent(next)}`);
+  };
 
   if (!open) return null;
 
   const submit = async (e) => {
     e.preventDefault();
     setError("");
+    if (!readToken()) { continueWithAccount(); return; }
     setSubmitting(true);
     try {
       const providerId = provider?._id || provider?.id;
@@ -52,6 +66,7 @@ export default function AskQuoteModal({ open, onClose, provider, service }) {
         }),
       });
       const data = await res.json();
+      if (res.status === 401) { continueWithAccount(true); return; }
       if (!res.ok) throw new Error(data?.error || data?.message || "Błąd wysyłania zapytania.");
 
       const orderId = data?.orderId || data?._id;
@@ -60,6 +75,7 @@ export default function AskQuoteModal({ open, onClose, provider, service }) {
       }
 
       onClose?.();
+      clearQuoteDraft();
       navigate(`/orders/${orderId}?tab=chat&mode=quote`);
     } catch (err) {
       setError(err.message || "Błąd wysyłania zapytania.");
@@ -73,6 +89,7 @@ export default function AskQuoteModal({ open, onClose, provider, service }) {
       open={open}
       onClose={onClose}
       titleId="ask-quote-title"
+      overlayClassName="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
       panelClassName="w-full max-w-2xl bg-white dark:bg-gray-800 rounded-2xl shadow-2xl border border-gray-200 dark:border-gray-700 overflow-hidden"
     >
         {/* Header */}
@@ -103,13 +120,15 @@ export default function AskQuoteModal({ open, onClose, provider, service }) {
 
         {/* Content */}
         <div className="p-6">
+          {!readToken() && <p className="mb-4 text-sm text-slate-600">Napisz zapytanie bez konta. Przy kontynuacji zapiszemy treść i poprosimy o zalogowanie lub rejestrację. Zapytanie wyślesz po powrocie do tego wykonawcy.</p>}
           <form onSubmit={submit} className="space-y-5">
             {/* Opis problemu */}
             <div>
-              <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
+              <label htmlFor="quote-description" className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
                 Opisz krótko problem <span className="text-red-500">*</span>
               </label>
               <textarea
+                id="quote-description"
                 required
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
@@ -124,12 +143,13 @@ export default function AskQuoteModal({ open, onClose, provider, service }) {
             {/* Budżet i termin */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
+                <label htmlFor="quote-budget" className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
                   <DollarSign className="w-4 h-4 inline mr-1" />
                   Budżet (zł)
                 </label>
                 <input
                   type="number"
+                  id="quote-budget"
                   inputMode="numeric"
                   value={budget}
                   onChange={(e) => setBudget(e.target.value)}
@@ -138,13 +158,14 @@ export default function AskQuoteModal({ open, onClose, provider, service }) {
                 />
               </div>
               <div>
-                <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
+                <label htmlFor="quote-time" className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
                   <Clock className="w-4 h-4 inline mr-1" />
                   Preferowany termin
                 </label>
                 <input
                   type="text"
                   value={preferredTime}
+                  id="quote-time"
                   onChange={(e) => setPreferredTime(e.target.value)}
                   className="w-full px-4 py-3 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all"
                   placeholder="np. dzisiaj wieczór / jutro rano"
@@ -189,7 +210,7 @@ export default function AskQuoteModal({ open, onClose, provider, service }) {
                     Wysyłanie…
                   </span>
                 ) : (
-                  "Wyślij zapytanie"
+                  readToken() ? "Wyślij zapytanie" : "Kontynuuj — potwierdź konto"
                 )}
               </button>
             </div>

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDiscoveryConfig } from './useDiscoveryConfig';
 import { postDiscovery } from '../lib/discoveryApi';
-import { shouldRefreshExternal, mergeExternalResults, parseViewport, externalFilterNotice } from '../utils/marketplaceSearch';
+import { shouldRefreshExternal, mergeExternalResults, parseViewport, externalFilterNotice, searchIdentity, externalResultsVisible } from '../utils/marketplaceSearch';
 
 export function useMarketplaceExternalSearch({ services, query, center, bbox, radiusKm, location, city, verifiedOnly, proOnly, filters, areaRevision = 0, areaPending = false }) {
   const { config } = useDiscoveryConfig();
@@ -12,6 +12,7 @@ export function useMarketplaceExternalSearch({ services, query, center, bbox, ra
   const appliedRevision = useRef(areaRevision);
   const lat = center?.lat, lng = center?.lng, token = location?.token;
   const blocked = externalFilterNotice({ verifiedOnly, proOnly, filters });
+  const identity = searchIdentity({ services: JSON.parse(serviceKey), query: query || '', city: city || '' });
   useEffect(() => {
     if (!config?.enabled) {
       currentData.current = null; previous.current = null;
@@ -31,7 +32,7 @@ export function useMarketplaceExternalSearch({ services, query, center, bbox, ra
       setState(s => ({ ...s, status: 'paused', message: 'Przybliż mapę — źródeł zewnętrznych nie odpytujemy dla całej Polski naraz.' })); return;
     }
     if (!force && !shouldRefreshExternal(previous.current, criteria)) {
-      setState(s => ({ ...s, status: s.data ? 'ready' : s.status })); return;
+      setState(s => ({ ...s, status: s.data ? 'ready' : s.status, message: '' })); return;
     }
     if (sessionRequests.current.length >= 12) { setState(s => ({ ...s, status: 'limited', message: 'Osiągnięto limit 12 odświeżeń źródeł zewnętrznych w tej sesji. Profile Helpfli nadal działają.' })); return; }
     const now = Date.now(), recent = sessionRequests.current.filter(t => now - t < 60000);
@@ -48,7 +49,7 @@ export function useMarketplaceExternalSearch({ services, query, center, bbox, ra
         previous.current = criteria;
         appliedRevision.current = areaRevision;
         const merged = mergeExternalResults(currentData.current, result); currentData.current = merged;
-        setState({ status: 'ready', data: merged, message: '' });
+        setState({ status: 'ready', data: merged, resultIdentity: identity, placesAttempt: retry, message: '' });
       } catch (e) {
         if (!active) return;
         if (!controller.signal.aborted) setState(s => ({ ...s, status: 'unavailable', message: e.message || 'Źródła zewnętrzne chwilowo nie odpowiadają. Profile Helpfli nadal działają.' }));
@@ -60,5 +61,6 @@ export function useMarketplaceExternalSearch({ services, query, center, bbox, ra
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [config?.enabled, serviceKey, query, lat, lng, bbox, radiusKm, token, city, blocked, retry, areaRevision, areaPending]);
   const refresh = useCallback(() => { previous.current = null; setRetry(n => n + 1); }, []);
-  return { ...state, config, refresh };
+  const showResults = externalResultsVisible({ enabled: config?.enabled, data: state.data, resultIdentity: state.resultIdentity, identity, blocked });
+  return { ...state, config, refresh, showResults };
 }

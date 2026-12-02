@@ -16,6 +16,8 @@ const HIDDEN_PREFIXES = [
   "/onboarding",
   "/checkout",
   "/payment-result",
+  "/create-order",
+  "/provider/",
 ];
 
 export default function GuestMobileStickyCta() {
@@ -23,7 +25,7 @@ export default function GuestMobileStickyCta() {
   const { pathname, search } = useLocation();
 
   const visible = useMemo(() => {
-    if (loading || user) return false;
+    if (loading || user || pathname === "/") return false;
     if (HIDDEN_PREFIXES.some((p) => pathname.startsWith(p))) return false;
     if (pathname.startsWith("/orders/")) return false;
     return true;

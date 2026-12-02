@@ -13,6 +13,7 @@ import { metrics } from "../utils/metrics";
 import { useInView } from "../utils/useInView";
 import { getProviderServiceLabel } from "../utils/getProviderLabel";
 import ProviderAvatar from "./ProviderAvatar";
+import { isVerifiedProvider } from '../utils/marketplaceSearch';
 import FoundingProviderBadge, { hasFoundingProviderBadge } from "./FoundingProviderBadge";
 
 const isActive = (d) => d && new Date(d) > new Date();
@@ -233,7 +234,7 @@ export default function ProviderCard({ data, onSelect, onQuote, onCompare, isCom
             </div>
             <div className="flex items-center gap-1.5 flex-wrap">
               {hasFoundingProviderBadge(data) && <FoundingProviderBadge compact />}
-              {(data.verified || data.verification?.verified || (Array.isArray(data.badges) && data.badges.includes("verified"))) && (
+              {isVerifiedProvider(data) && (
                 <ShieldCheck className="w-4 h-4 text-green-600" title="Zweryfikowany" />
               )}
               {(data.providerTier === 'pro' || data.level === 'pro' || isPro) && (
@@ -308,6 +309,7 @@ export default function ProviderCard({ data, onSelect, onQuote, onCompare, isCom
                 navigate('/create-order', { 
                   state: { 
                     preFilled: preFilledData,
+                    discoveryEntryId: `provider:${data._id || data.id}:${Date.now()}`,
                     direct: true
                   } 
                 });
@@ -461,7 +463,7 @@ export default function ProviderCard({ data, onSelect, onQuote, onCompare, isCom
               {/* Znaczniki - po prawej */}
               <div className="flex items-center gap-1.5">
                 {/* Verified - zielona tarcza z checkiem */}
-                {(data.verified || data.verification?.verified || (Array.isArray(data.badges) && data.badges.includes("verified"))) && (
+                {isVerifiedProvider(data) && (
                   <div className="flex items-center" title="Zweryfikowany">
                     <ShieldCheck className="w-4 h-4 text-green-600" />
                   </div>
@@ -549,6 +551,7 @@ export default function ProviderCard({ data, onSelect, onQuote, onCompare, isCom
                 navigate('/create-order', { 
                   state: { 
                     preFilled: preFilledData,
+                    discoveryEntryId: `provider:${data._id || data.id}:${Date.now()}`,
                     direct: true
                   } 
                 });

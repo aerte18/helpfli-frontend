@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import ServiceCategoryDropdown from './ServiceCategoryDropdown';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 
 export default function AdvancedFilters({ 
   isOpen, 
@@ -24,6 +25,15 @@ export default function AdvancedFilters({
   const [localVerifiedOnly, setLocalVerifiedOnly] = useState(verifiedOnly);
   const [localProOnly, setLocalProOnly] = useState(proOnly);
   const [isInitialized, setIsInitialized] = useState(false);
+  const panelRef = useFocusTrap(isOpen);
+  useEffect(() => {
+    if (!isOpen) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const close = event => { if (event.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', close);
+    return () => { document.body.style.overflow = previous; document.removeEventListener('keydown', close); };
+  }, [isOpen, onClose]);
   
   // Resetuj localFilters tylko gdy drawer się otwiera (nie przy każdej zmianie filters)
   useEffect(() => {
@@ -74,13 +84,14 @@ export default function AdvancedFilters({
       />
       
       {/* Drawer */}
-      <div className="absolute right-0 top-0 h-full w-full max-w-md bg-white shadow-2xl">
+      <div ref={panelRef} role="dialog" aria-modal="true" aria-label="Filtry wyszukiwania" className="absolute right-0 top-0 h-full w-full max-w-md bg-white shadow-2xl">
         <div className="flex flex-col h-full">
           {/* Header */}
           <div className="flex items-center justify-between p-5 border-b border-[var(--qs-color-border)] bg-[var(--qs-color-bg-soft)]">
             <h2 className="text-lg font-semibold text-[var(--qs-color-text)]">Filtry zaawansowane</h2>
             <button
               onClick={onClose}
+              aria-label="Zamknij filtry"
               className="text-[var(--qs-color-muted)] hover:text-[var(--qs-color-text)] transition-colors rounded-full p-1 hover:bg-white"
             >
               ✕
@@ -89,6 +100,7 @@ export default function AdvancedFilters({
 
           {/* Content */}
           <div className="flex-1 overflow-y-auto p-4 space-y-6">
+            {locationPicker && <section aria-label="Miejscowość wyszukiwania">{locationPicker}</section>}
             <div>
               <h3 className="text-sm font-semibold text-[var(--qs-color-text)] mb-3">Wykonawcy</h3>
               <div className="space-y-2">
@@ -206,7 +218,6 @@ export default function AdvancedFilters({
               <p className="text-xs text-[var(--qs-color-muted)] mb-3">
                 Suwak i miejscowość przygotowują nowy obszar. Kliknij „Zastosuj”, aby odświeżyć wyniki. Przesunięcie lub zoom mapy wymaga osobnego potwierdzenia na mapie.
               </p>
-              {locationPicker}
               <div>
                 <label className="block text-xs text-[var(--qs-color-muted)] mb-1.5 font-medium">Promień (km)</label>
                 <input

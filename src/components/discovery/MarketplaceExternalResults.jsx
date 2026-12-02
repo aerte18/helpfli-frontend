@@ -12,10 +12,11 @@ export default function MarketplaceExternalResults({ search, selectedId, onSelec
     <p className="text-xs text-slate-600">Szare „Z” oznacza źródło zewnętrzne. Kliknij wizytówkę, aby zobaczyć profil i dostępny kontakt.</p>
     {status === 'loading' && <p role="status" className="text-sm text-slate-600">{message || 'Sprawdzam źródła zewnętrzne dla wybranej usługi i obszaru…'}</p>}
     {status !== 'loading' && message && <p role="status" className="text-sm text-slate-600">{message}</p>}
-    <div hidden={status !== 'ready'} className="min-w-0 space-y-4">
+    {search.showResults && ['loading', 'unavailable', 'limited'].includes(status) && <p className="text-xs text-slate-600">Nadal pokazujemy ostatnio wczytane wyniki. Odświeżenie nie zostało jeszcze zakończone.</p>}
+    <div hidden={!search.showResults} className="min-w-0 space-y-4">
       {request && <div className="min-w-0 space-y-2">
         <p className="text-xs font-medium text-slate-600">Wizytówki Google — do 5 wyników dla wyszukanego obszaru.</p>
-        <ExternalPlaces request={request} onSelect={onSelect} onStatus={onStatus} />
+        <ExternalPlaces request={request} attempt={search.placesAttempt || 0} onRetry={search.refresh} retrying={status === 'loading'} onSelect={onSelect} onStatus={onStatus} />
       </div>}
       <BusinessResults compact={compact} businesses={data?.businesses || []} sources={data?.sources} selectedId={selectedId?.replace(/^web:/, '')} onSelect={selectBusiness} />
       {data && !request && ['unavailable', 'budget_exhausted'].includes(data.sources?.external?.status) && <p role="status" className="text-sm">Google jest chwilowo niedostępne lub osiągnięto limit. Pozostałe źródła nadal działają.</p>}

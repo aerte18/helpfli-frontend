@@ -10,6 +10,9 @@ import RatingModal from "../components/RatingModal";
 import { getProviderMini } from "../api/providers";
 import { getProviderTrustBadges } from "../utils/providerTrustBadges";
 import { getCategoryName } from "../utils/getProviderLabel";
+import { isVerifiedProvider } from '../utils/marketplaceSearch';
+import { serviceDisplayName } from '../utils/marketplaceState';
+import { loadQuoteDraft } from '../utils/quoteDraft';
 import { useTelemetry } from "../hooks/useTelemetry";
 import Footer from "../components/Footer";
 import Portfolio from "./Portfolio";
@@ -64,17 +67,17 @@ export default function ProviderProfile() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { user: currentUser } = useAuth();
-  const { state } = useLocation(); // provider z listy / nawigacja z listy z openQuote
+  const { state, search } = useLocation(); // provider z listy / nawigacja z listy z openQuote
   const [provider, setProvider] = useState(() => withPublicProviderName(state?.provider || null));
   const [providerData, setProviderData] = useState(null);
   const [avgRating, setAvgRating] = useState(null);
-  const [openQuote, setOpenQuote] = useState(!!state?.openQuote);
+  const [openQuote, setOpenQuote] = useState(!!state?.openQuote || new URLSearchParams(search).get('quote') === '1');
   const [openRate, setOpenRate] = useState(false);
   const [canRate, setCanRate] = useState(false);
   const [rateOrderId, setRateOrderId] = useState(null);
   const [rateHeading, setRateHeading] = useState("Oceń wykonawcę");
   const [error, setError] = useState("");
-  const [selectedServiceId, setSelectedServiceId] = useState("");
+  const [selectedServiceId, setSelectedServiceId] = useState(() => loadQuoteDraft(id)?.serviceId || '');
   const { trackProviderView, trackProviderContact } = useTelemetry();
 
   useEffect(() => {
@@ -157,6 +160,7 @@ export default function ProviderProfile() {
     navigate('/create-order', { 
       state: { 
         preFilled: preFilledData,
+        discoveryEntryId: `provider:${provider._id}:${Date.now()}`,
         direct: true
       } 
     });
@@ -174,9 +178,7 @@ export default function ProviderProfile() {
     );
   }
 
-  const isVerified = Array.isArray(providerData?.badges)
-    ? providerData.badges.includes("verified")
-    : (provider?.verified ?? false);
+  const isVerified = isVerifiedProvider(provider) || isVerifiedProvider(providerData);
   const hasTopAi = Array.isArray(providerData?.badges) && providerData.badges.includes("top_ai");
   const providerInitials = provider.name
     ? provider.name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)
@@ -287,11 +289,11 @@ export default function ProviderProfile() {
               <div className="flex flex-wrap items-center gap-4 text-sm text-muted-foreground mb-4">
                 <div className="flex items-center gap-1.5">
                   <Shield className="h-4 w-4" />
-                  <span>KYC: {provider?.kyc?.status || "nie rozpoczęto"}</span>
+                  <span>Weryfikacja płatności: {provider?.kyc?.status === 'verified' ? 'potwierdzona' : 'niepotwierdzona'}</span>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <Briefcase className="h-4 w-4" />
-                  <span>Formy pomocy: {provider.level || provider.providerLevel || "standard"}</span>
+                  <span>Plan wykonawcy: {{ basic: 'Podstawowy', standard: 'Standard', pro: 'PRO' }[provider.level || provider.providerLevel] || 'Podstawowy'}</span>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <Clock
@@ -507,7 +509,7 @@ export default function ProviderProfile() {
                 });
               }
               if (displayNames.length === 0) return null;
-              const uniqueNames = [...new Set(displayNames)];
+              const uniqueNames = [...new Set(displayNames.map(serviceDisplayName))];
               return (
                 <div className="bg-card border border-border rounded-lg p-6">
                   <div className="flex items-center gap-2 mb-4">
@@ -696,9 +698,9 @@ export default function ProviderProfile() {
                     <XCircle className="h-5 w-5 text-red-500 mt-0.5 flex-shrink-0" />
                   )}
                   <div>
-                    <p className="text-sm font-medium text-foreground">Weryfikacja tożsamości</p>
+                    <p className="text-sm font-medium text-foreground">Weryfikacja profilu Helpfli</p>
                     <p className="text-xs text-muted-foreground">
-                      {isVerified ? "Zweryfikowany" : "Nie rozpoczęto"}
+                      {isVerified ? "Zweryfikowany" : "Brak potwierdzenia profilu"}
                     </p>
                   </div>
                 </div>
@@ -709,9 +711,9 @@ export default function ProviderProfile() {
                     <XCircle className="h-5 w-5 text-red-500 mt-0.5 flex-shrink-0" />
                   )}
                   <div>
-                    <p className="text-sm font-medium text-foreground">Weryfikacja KYC</p>
+                    <p className="text-sm font-medium text-foreground">Weryfikacja płatności</p>
                     <p className="text-xs text-muted-foreground">
-                      {provider?.kyc?.status === 'verified' ? "Zweryfikowany" : "Nie rozpoczęto"}
+                      {provider?.kyc?.status === 'verified' ? "Potwierdzona" : "Niepotwierdzona"}. Dotyczy danych do rozliczeń, nie jakości usług.
                     </p>
                   </div>
                 </div>
@@ -730,7 +732,7 @@ export default function ProviderProfile() {
               <div className="relative">
                 <h3 className="font-semibold text-foreground mb-2">Potrzebujesz pomocy?</h3>
                 <p className="text-sm text-muted-foreground mb-4">
-                  Nasz zespół wsparcia jest dostępny 24/7, aby pomóc Ci w każdej sprawie.
+                  Sprawdź odpowiedzi w centrum pomocy lub skontaktuj się z zespołem Helpfli.
                 </p>
                 <button
                   onClick={() => navigate('/help')}

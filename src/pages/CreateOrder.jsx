@@ -44,7 +44,7 @@ export default function CreateOrder() {
   const navigate = useNavigate();
   const { user, loading: authLoading } = useAuth();
   const locationState = useLocation();
-  const initialEntry = useMemo(() => resolveOrderEntry(locationState.state, loadOrderDraft()), []);
+  const initialEntry = useMemo(() => resolveOrderEntry({ ...locationState.state, ...(q.get('entry') ? { discoveryEntryId: q.get('entry') } : {}) }, loadOrderDraft()), []);
   const { savedDraft, preFilled, initialIsDirect, discoveryEntryId } = initialEntry;
 
   // parametry z URL i pre-wypełnione dane z profilu
@@ -1656,7 +1656,7 @@ export default function CreateOrder() {
               type="submit"
               disabled={submitting || !service.trim() || !description.trim() || (isOtherSubcategory && !serviceDetails?.trim())}
               className="w-full bg-blue-600 hover:bg-blue-700 text-white py-4 md:py-6 text-base font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 rounded-xl md:rounded-lg"
-              aria-label="Wyślij zlecenie do wykonawców"
+              aria-label={user ? "Wyślij zlecenie do wykonawców" : "Kontynuuj — potwierdź konto"}
             >
               {submitting ? (
                 <>

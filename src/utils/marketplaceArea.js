@@ -1,11 +1,11 @@
-import { isPolishPoint } from './marketplaceSearch.js';
+import { isPolishPoint, parseViewport } from './marketplaceSearch.js';
 
 export function createMarketplaceArea(intent = {}) {
   const point = intent.location?.center || intent.center;
   const center = isPolishPoint(point) ? { ...point, ...(intent.location?.label ? { label: intent.location.label } : {}) } : null;
   const radiusKm = Number.isInteger(intent.radiusKm) && intent.radiusKm >= 5 && intent.radiusKm <= 100 && intent.radiusKm % 5 === 0 ? intent.radiusKm : 20;
-  const applied = { center, radiusKm, location: intent.location?.token ? intent.location : null, bbox: null };
-  return { applied, draft: { ...applied, mode: 'radius' }, revision: 0 };
+  const applied = { center, radiusKm, location: intent.location?.token ? intent.location : null, bbox: parseViewport(intent.bbox) ? intent.bbox : null };
+  return { applied, draft: { ...applied, mode: applied.bbox ? 'map' : 'radius' }, revision: 0 };
 }
 const samePoint = (a, b) => a?.lat === b?.lat && a?.lng === b?.lng;
 export function hasPendingMarketplaceArea(area) {
@@ -16,6 +16,7 @@ export function hasPendingMarketplaceArea(area) {
 }
 export function marketplaceAreaReducer(state, action) {
   switch (action.type) {
+    case 'restore': return createMarketplaceArea(action.intent);
     case 'radius':
       if (!Number.isInteger(action.radiusKm) || action.radiusKm < 5 || action.radiusKm > 100 || action.radiusKm % 5) return state;
       return { ...state, draft: { ...state.draft, radiusKm: action.radiusKm, mode: 'radius', bbox: null } };

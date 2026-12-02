@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isVerifiedProvider, isPromotedProvider, isPolishPoint, parseViewport, shouldRefreshExternal, mergeExternalResults, externalFilterNotice, pointInSearchArea } from '../../src/utils/marketplaceSearch.js';
+import { isVerifiedProvider, isPromotedProvider, isPolishPoint, parseViewport, shouldRefreshExternal, mergeExternalResults, externalFilterNotice, pointInSearchArea, searchIdentity, externalResultsVisible, placesRequestKey, externalMapNotice, mergePlacesUi } from '../../src/utils/marketplaceSearch.js';
 
 const criteria = { services: ['hydraulika'], center: { lat: 49.48, lng: 20.03 }, radiusKm: 20 };
 test('a Helpfli registration alone is neither verification nor paid promotion', () => {
@@ -48,4 +48,41 @@ test('only the current Brave result is reused, and only for the same service and
   const next = { braveKey: 'same', braveUnchanged: true, businesses: [], sources: { brave: { status: 'disabled' } } };
   assert.deepEqual(mergeExternalResults(previous, next).businesses, [web]);
   assert.equal(mergeExternalResults(previous, { ...next, braveKey: 'different' }).businesses.length, 0);
+});
+
+test('refreshes and temporary failures retain loaded results, but never for another service or locality', () => {
+  const identity = searchIdentity(criteria);
+  const state = { enabled: true, data: { searchId: 'loaded' }, resultIdentity: identity, identity, blocked: '' };
+  for (const status of ['ready', 'loading', 'unavailable', 'limited']) assert.equal(externalResultsVisible({ ...state, status }), true);
+  for (const changes of [{ enabled: false }, { data: null }, { blocked: 'verified only' }, { identity: searchIdentity({ ...criteria, services: ['elektryka'] }) }, { identity: searchIdentity({ ...criteria, city: 'Kraków' }) }]) assert.equal(externalResultsVisible({ ...state, ...changes }), false);
+});
+
+test('identical native requests share identity, changed queries and map bounds do not', () => {
+  const request = { textQuery: 'hydraulik Nowy Targ', locationRestriction: { south: 49, west: 20, north: 50, east: 21 } };
+  assert.equal(placesRequestKey(request), placesRequestKey({ ...request, locationRestriction: { east: 21, west: 20, north: 50, south: 49 } }));
+  assert.notEqual(placesRequestKey(request), placesRequestKey({ ...request, textQuery: 'elektryk Nowy Targ' }));
+  assert.notEqual(placesRequestKey(request), placesRequestKey({ ...request, locationRestriction: { ...request.locationRestriction, north: 51 } }));
+  assert.equal(placesRequestKey(null), '');
+});
+
+test('map distinguishes quotas, filters, source errors, loading and missing coordinates', () => {
+  const search = { config: { enabled: true }, showResults: true, status: 'ready', data: { sources: {} } };
+  assert.match(externalMapNotice({ ...search, data: { sources: { external: { status: 'budget_exhausted' } } } }, null, 0), /limit zapytań/);
+  assert.match(externalMapNotice({ ...search, status: 'paused', message: 'Filtry tylko Helpfli' }, null, 0), /Filtry tylko Helpfli/);
+  assert.match(externalMapNotice(search, { status: 'unavailable' }, 0), /Nie udało się/);
+  assert.match(externalMapNotice({ ...search, status: 'loading' }, null, 1), /pozostają widoczne/);
+  assert.match(externalMapNotice(search, { status: 'ok' }, 0), /bez współrzędnych/);
+  assert.equal(externalMapNotice(search, { status: 'ok' }, 1), '');
+  assert.equal(externalMapNotice({ ...search, config: { enabled: false } }, null, 0), '');
+});
+
+test('slow or failed native refresh keeps real previous points for the same query only', () => {
+  const old = { status: 'ok', count: 1, points: [{ id: 'real', lat: 49.49, lng: 20.04 }], requestKey: placesRequestKey({ textQuery: 'hydraulik Nowy Targ' }) };
+  const next = { status: 'loading', count: 0, points: [], requestKey: placesRequestKey({ textQuery: 'hydraulik Nowy Targ', locationRestriction: { north: 50 } }) };
+  const loading = mergePlacesUi(old, next);
+  assert.deepEqual(loading.points, old.points);
+  assert.equal(loading.retained, true);
+  assert.deepEqual(mergePlacesUi(loading, { ...next, status: 'unavailable' }).points, old.points);
+  for (const status of ['empty', 'ok']) assert.deepEqual(mergePlacesUi(old, { ...next, status }).points, []);
+  assert.deepEqual(mergePlacesUi(old, { ...next, requestKey: placesRequestKey({ textQuery: 'elektryk Kraków' }) }).points, []);
 });

@@ -52,6 +52,7 @@ export default function Portfolio({ providerId: propProviderId, compact = false 
     const fetchPortfolio = async () => {
       try {
         setLoading(true);
+        setError(null);
         // Sprawdź czy to portfolio właściciela
         const isOwner = user?.role === 'provider' && (
           !providerId || 
@@ -174,7 +175,7 @@ export default function Portfolio({ providerId: propProviderId, compact = false 
     <div className="max-w-7xl mx-auto p-6">
       <div className="mb-6 flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Portfolio</h1>
+          {compact ? <h3 className="text-lg font-semibold text-gray-900">Realizacje wykonawcy</h3> : <h1 className="text-2xl font-bold text-gray-900">Portfolio</h1>}
           <p className="text-gray-600 mt-1">
             {isMyPortfolio ? 'Twoje portfolio' : 'Portfolio wykonawcy'}
           </p>
@@ -191,12 +192,12 @@ export default function Portfolio({ providerId: propProviderId, compact = false 
 
       {error && (
         <div className="bg-red-50 border border-red-200 rounded-lg p-4 mb-6">
-          <p className="text-red-800">{error}</p>
+          <p role="status" className="text-red-800">Nie udało się teraz wczytać realizacji. Spróbuj ponownie później — nie oznacza to braku portfolio.</p>
         </div>
       )}
 
       {/* Portfolio Grid */}
-      {portfolio.length === 0 ? (
+      {!error && portfolio.length === 0 ? (
         <div className="bg-white rounded-lg shadow p-8 text-center">
           <p className="text-gray-500">
             {isMyPortfolio ? 'Brak projektów w portfolio. Dodaj pierwszy projekt!' : 'Brak projektów w portfolio.'}

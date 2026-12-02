@@ -25,9 +25,10 @@ import MarketplaceResultsLayout from '../components/MarketplaceResultsLayout';
 import LocationPicker from '../components/discovery/LocationPicker';
 import { useMarketplaceExternalSearch } from '../hooks/useMarketplaceExternalSearch';
 import { postDiscovery } from '../lib/discoveryApi';
-import { isVerifiedProvider, isPromotedProvider, isPolishPoint, pointInSearchArea } from '../utils/marketplaceSearch';
+import { isVerifiedProvider, isPromotedProvider, isPolishPoint, pointInSearchArea, placesRequestKey, externalMapNotice, mergePlacesUi } from '../utils/marketplaceSearch';
 import { createMarketplaceArea, marketplaceAreaReducer, hasPendingMarketplaceArea } from '../utils/marketplaceArea';
 import MarketplaceAreaPrompt from '../components/MarketplaceAreaPrompt';
+import { readMarketplaceState, writeMarketplaceState, serviceDisplayName } from '../utils/marketplaceState';
 
 const MOBILE_VIEW_STORAGE_KEY = "quicksy_home_mobile_view_mode";
 
@@ -103,26 +104,27 @@ export default function Home() {
 function MarketplaceHome() {
   const route = useLocation();
   const incomingIntent = route.state?.marketplaceIntent || route.state?.discovery;
-  const initialIntent = useRef(incomingIntent || {}).current;
+  const initialSearch = useRef(readMarketplaceState(route.search)).current;
+  const initialIntent = useRef(incomingIntent || initialSearch.intent).current;
   const handledIntent = useRef(null);
   const [searchParams, setSearchParams] = useSearchParams();
-  const [filters, setFilters] = useState({});
+  const [filters, setFilters] = useState(initialSearch.filters);
   const { trackSearch, trackFilterApplied, trackCategorySelected, trackProviderView, trackProviderCompare, trackClientApiError } = useTelemetry();
   const [quick, setQuick] = useState(null);
   const [providers, setProviders] = useState([]);
   const [compareModalOpen, setCompareModalOpen] = useState(false);
   const [providerPreview, setProviderPreview] = useState({ open: false, providerId: null });
-  const [verifiedOnly, setVerifiedOnly] = useState(false);
-  const [proOnly, setProOnly] = useState(false);
-  const [sortBy, setSortBy] = useState('default');
+  const [verifiedOnly, setVerifiedOnly] = useState(initialSearch.verifiedOnly);
+  const [proOnly, setProOnly] = useState(initialSearch.proOnly);
+  const [sortBy, setSortBy] = useState(initialSearch.sortBy);
   const [aiConciergeOpen, setAiConciergeOpen] = useState(false);
   const navigate = useNavigate();
   const [viewMode, setViewMode] = useState(
-    () => normalizeMobileViewMode(searchParams.get("view")) || "split"
+    () => initialSearch.viewMode
   );
   const [showAllProviders, setShowAllProviders] = useState(false);
-  const [selectedServices, setSelectedServices] = useState([]);
-  const [selectedServiceSlugs, setSelectedServiceSlugs] = useState([]);
+  const [selectedServices, setSelectedServices] = useState(initialSearch.services.map(serviceDisplayName));
+  const [selectedServiceSlugs, setSelectedServiceSlugs] = useState(initialSearch.services);
   const [activeFilters, setActiveFilters] = useState([]);
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const [clearCategoryTrigger, setClearCategoryTrigger] = useState(0);
@@ -141,6 +143,23 @@ function MarketplaceHome() {
   const [townQuery, setTownQuery] = useState(initialIntent.city || '');
   const [selectedExternalId, setSelectedExternalId] = useState(null);
   const [externalUi, setExternalUi] = useState(null);
+  const observedSearch = useRef(route.search), writtenSearch = useRef(null), skipUrlWrite = useRef(false);
+  useEffect(() => {
+    if (observedSearch.current === route.search) return;
+    observedSearch.current = route.search;
+    if (writtenSearch.current === route.search) return;
+    const restored = readMarketplaceState(route.search);
+    skipUrlWrite.current = true;
+    setFilters(restored.filters); setVerifiedOnly(restored.verifiedOnly); setProOnly(restored.proOnly); setSortBy(restored.sortBy);
+    setViewMode(restored.viewMode); setSelectedServiceSlugs(restored.services); setSelectedServices(restored.services.map(serviceDisplayName));
+    setTownQuery(restored.intent.city); dispatchArea({ type: 'restore', intent: restored.intent });
+  }, [route.search]);
+  useEffect(() => {
+    if (skipUrlWrite.current) { skipUrlWrite.current = false; return; }
+    const next = writeMarketplaceState(route.search, { services: selectedServiceSlugs, filters, area: area.applied, viewMode, verifiedOnly, proOnly, sortBy });
+    const encoded = next.toString();
+    if (encoded !== new URLSearchParams(route.search).toString()) { writtenSearch.current = `?${encoded}`; setSearchParams(next, { replace: true, state: route.state }); }
+  }, [selectedServiceSlugs, filters, area.applied, viewMode, verifiedOnly, proOnly, sortBy, route.search, setSearchParams]);
 
   // Aktualizuj activeFilters gdy zmieniają się filtry
   useEffect(() => {
@@ -242,7 +261,7 @@ function MarketplaceHome() {
 
   // Pobierz geolokalizację przy załadowaniu komponentu
   useEffect(() => {
-    if (!initialIntent.center && !initialIntent.location?.center && !initialIntent.city) getUserLocation();
+    if (!initialIntent.center && !initialIntent.location?.center && !initialIntent.city && !initialIntent.bbox) getUserLocation();
   }, [getUserLocation]);
 
   // Funkcja do kalkulacji odległości między dwoma punktami (Haversine formula)
@@ -257,23 +276,6 @@ function MarketplaceHome() {
     const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
     return R * c;
   }, []);
-
-  // Obsługa parametru search / q / query oraz service z URL
-  useEffect(() => {
-    const searchQuery =
-      searchParams.get("search") ||
-      searchParams.get("q") ||
-      searchParams.get("query");
-    const serviceSlug = searchParams.get("service");
-    if (searchQuery) {
-      // Ustaw filtr wyszukiwania
-      setFilters(prev => ({ ...prev, search: searchQuery }));
-    }
-    if (serviceSlug) {
-      setSelectedServiceSlugs(prev => Array.from(new Set([...(prev || []), serviceSlug])));
-      setSelectedServices(prev => Array.from(new Set([...(prev||[]), serviceSlug])));
-    }
-  }, [searchParams]);
 
   useEffect(() => {
     if (route.state?.openAI) setAiConciergeOpen(true);
@@ -304,21 +306,12 @@ function MarketplaceHome() {
   const updateFilters = useCallback((newFilters) => {
     setFilters(newFilters);
     
-    // Aktualizuj URL
-    const newSearchParams = new URLSearchParams(searchParams);
     const chosenService = newFilters.subcategorySlug || newFilters.categorySlug;
     if (chosenService) {
       setSelectedServiceSlugs([String(chosenService)]);
       setSelectedServices([newFilters.subcategory || newFilters.category || String(chosenService)]);
-      newSearchParams.set('service', String(chosenService));
     }
-    if (newFilters.search) {
-      newSearchParams.set('search', newFilters.search);
-    } else {
-      newSearchParams.delete('search');
-    }
-    setSearchParams(newSearchParams);
-  }, [searchParams, setSearchParams]);
+  }, []);
 
   // Funkcja do czyszczenia filtra wyszukiwania
   const clearSearchFilter = () => {
@@ -663,11 +656,6 @@ function MarketplaceHome() {
   };
 
   const handleQuote = async (provider) => {
-    if (!user) {
-      const returnTo = `${window.location.pathname}${window.location.search}`;
-      return navigate("/login?next=" + encodeURIComponent(returnTo));
-    }
-
     // Przejście do profilu providera z otwartym modalem "Zapytaj o wycenę"
     navigate(`/provider/${provider.id || provider._id}`, {
       state: {
@@ -689,24 +677,29 @@ function MarketplaceHome() {
   const externalSearch = useMarketplaceExternalSearch({ services: selectedServiceSlugs, query: filters.search,
     ...area.applied, city: searchLocation?.label || '',
     verifiedOnly, proOnly, filters, areaRevision: area.revision, areaPending });
-  const onExternalStatus = useCallback(status => setExternalUi(status), []);
+  const onExternalStatus = useCallback(status => setExternalUi(previous => mergePlacesUi(previous, status)), []);
   const onExternalSelect = useCallback(id => { setSelectedExternalId(id); setIsProviderListExpanded(true); }, []);
   const onExternalClose = useCallback(() => setSelectedExternalId(null), []);
   useEffect(() => { if (externalSearch.status === 'loading') setSelectedExternalId(null); }, [externalSearch.status]);
-  const externalPoints = useMemo(() => externalSearch.status === 'ready' ? [
-    ...(externalUi?.points || []),
+  const externalRequestKey = placesRequestKey(externalSearch.data?.sources?.external?.request);
+  const currentExternalUi = useMemo(() => externalUi?.requestKey === externalRequestKey ? externalUi
+    : externalRequestKey ? mergePlacesUi(externalUi, { requestKey: externalRequestKey, status: 'loading', count: 0, points: [] }) : null,
+    [externalUi, externalRequestKey]);
+  const externalPoints = useMemo(() => externalSearch.showResults ? [
+    ...(currentExternalUi?.points || []),
     ...(externalSearch.data?.businesses || []).filter(b => b.position).map(b => ({ id: `web:${b.sourceId}`, ...b.position })),
   ].filter(point => pointInSearchArea(point, area.applied)) : [],
-    [externalUi, externalSearch.status, externalSearch.data, area.applied]);
+    [currentExternalUi, externalSearch.showResults, externalSearch.data, area.applied]);
+  const externalNotice = externalMapNotice(externalSearch, currentExternalUi, externalPoints.length);
   const mapProviders = useMemo(() => list.filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lng)), [list]);
-  useEffect(() => { setSelectedExternalId(null); setExternalUi(null); }, [externalSearch.data?.searchId]);
+  useEffect(() => { setSelectedExternalId(null); }, [externalSearch.data?.searchId]);
 
   // map layout helpers
   const mapTopOffsetPx = isMobileLandscape
     ? (activeFilters.length > 0 ? 96 : 84)
     : (activeFilters.length > 0 ? 128 : 112);
   /** Pasek „Dostępni wykonawcy” — tuż pod górną krawędzią mapy (wcześniej ~300px wyglądał jak „na środku”). */
-  const mapProviderDockTopPx = mapTopOffsetPx + 56;
+  const mapProviderDockTopPx = mapTopOffsetPx + 118;
   const isCompactMobileSplit = isMobileViewport && viewMode === "split";
   const providersInList =
     viewMode === "list"
@@ -746,9 +739,6 @@ function MarketplaceHome() {
     setSelectedServices([]);
     setSelectedServiceSlugs([]);
     updateFilters({});
-    const clearedParams = new URLSearchParams(searchParams);
-    clearedParams.delete('service'); clearedParams.delete('search'); clearedParams.delete('q'); clearedParams.delete('query');
-    setSearchParams(clearedParams);
     setActiveFilters([]);
     setClearCategoryTrigger((prev) => prev + 1);
   }, [updateFilters, searchParams, setSearchParams, searchLocation?.label]);
@@ -760,11 +750,18 @@ function MarketplaceHome() {
   const mobileQuickFiltersActive =
     verifiedOnly || proOnly || activeFilters.length > 0 || (selectedServices?.length ?? 0) > 0;
 
+  const locationControl = <div className="mx-auto w-full max-w-6xl px-3 py-2">
+    <button type="button" onClick={() => setShowAdvancedFilters(true)} className="flex min-h-[44px] w-full items-center gap-2 rounded-xl border bg-white px-3 py-2 text-left text-sm" aria-label="Ustaw miejscowość wyszukiwania">
+      <MapPin className="h-4 w-4 shrink-0" aria-hidden />{searchLocation?.label || (searchLocation ? 'Twoja lokalizacja (GPS)' : townQuery || 'Gdzie szukasz? Wybierz miejscowość')}{searchLocation && <span className="ml-auto text-xs text-slate-500">{mapBbox ? 'Obszar mapy' : `${appliedDistance} km`}</span>}
+    </button>
+    {!selectedServiceSlugs.length && !filters.search && <p className="mt-1 text-xs text-slate-700">Wybierz usługę w przycisku „Kategoria”, aby znaleźć odpowiednich wykonawców.</p>}
+  </div>;
   const mobileSearchToolbar = (
     <div
       data-qs-home-mobile-toolbar
       className="qs-home-map-shell-interactive relative z-30 shrink-0 overflow-visible border-b border-slate-200/40 bg-white/90 shadow-sm backdrop-blur-md"
     >
+      {locationControl}
       <div className="flex items-center gap-2 px-2 py-2">
         <MobileViewModeToggle
           viewMode={viewMode}
@@ -772,8 +769,8 @@ function MarketplaceHome() {
           onChange={setViewMode}
         />
         <p className="min-w-0 flex-1 truncate text-xs text-slate-600" aria-live="polite">
-          <span className="font-semibold tabular-nums text-slate-800">{list.length}</span>{" "}
-          {list.length === 1 ? "wykonawca" : list.length < 5 ? "wykonawców" : "wykonawców"}
+          <span className="block">Helpfli: <span className="font-semibold tabular-nums text-slate-800">{list.length}</span></span>
+          <span className="block">Zewn.: {externalSearch.showResults ? (currentExternalUi?.count || 0) + (externalSearch.data?.businesses || []).filter(b => !['directory','article','job_listing'].includes(b.listingType)).length : '…'}</span>
         </p>
         <ServiceCategoryDropdown
           compact
@@ -813,6 +810,7 @@ function MarketplaceHome() {
         canonical="/home"
         robots="noindex, follow"
       ><meta name="referrer" content="strict-origin-when-cross-origin" /></SEOHead>
+      {viewMode !== 'map' && (isMobileViewport ? mobileSearchToolbar : locationControl)}
       {user?.role === 'client' && viewMode !== 'map' && !isMobileViewport && (
         <div className="max-w-7xl mx-auto px-4 pt-3 md:px-6 md:pt-4">
           <WelcomeCreditBanner variant="compact" />
@@ -959,15 +957,16 @@ function MarketplaceHome() {
         viewMode={viewMode} onViewChange={setViewMode} mobile={isMobileViewport}
         expanded={isProviderListExpanded} onExpandedChange={setIsProviderListExpanded}
         hidePanel={showAdvancedFilters} dockTop={mapProviderDockTopPx}
-        providers={list} visibleProviders={providersInList} externalSearch={externalSearch} externalCount={externalUi?.count || 0}
+        providers={list} visibleProviders={providersInList} externalSearch={externalSearch} externalCount={currentExternalUi?.count || 0} externalNotice={externalNotice}
         areaPrompt={areaPending ? <MarketplaceAreaPrompt floating mode={area.draft.mode} radiusKm={maxDistance}
           busy={mapLoading || externalSearch.status === 'loading'} onApply={applySearchArea} /> : null}
         selectedExternalId={selectedExternalId} onExternalSelect={onExternalSelect} onExternalClose={onExternalClose} onExternalStatus={onExternalStatus}
         onSelect={p => { trackProviderView(p.id); handleSelect(p); }} onQuote={handleQuote}
         onCompare={toggleCompare} comparedIds={compare.items.map(p => p.id)}
-        service={filters.search || selectedServiceSlugs[0] || ''} onClear={clearHomeFilters}
+        service={filters.search || serviceDisplayName(selectedServiceSlugs[0]) || ''} searchLocation={searchLocation} onClear={clearHomeFilters}
         showAll={showAllProviders} onShowAll={() => setShowAllProviders(true)}
         toolbar={isMobileViewport ? mobileSearchToolbar : <div className="mx-auto max-w-6xl px-3 py-2">
+          {locationControl}
           <ResultsToolbar
             searchQuery={filters.search} resultsCount={list.length} location={townQuery || 'wybranym obszarze'}
             sortBy={sortBy} onSortChange={setSortBy} verifiedOnly={verifiedOnly} onVerifiedOnlyChange={setVerifiedOnly}

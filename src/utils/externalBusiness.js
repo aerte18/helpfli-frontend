@@ -9,3 +9,4 @@ export function externalBusinessUrl(value) {
   } catch { return null; }
 }
 export const externalBusinessPhone = value => typeof value === 'string' && /^\+?[1-9]\d{7,14}$/.test(value) ? value : null;
+export const isExternalResource = business => ['directory', 'article', 'job_listing'].includes(business?.listingType);

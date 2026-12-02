@@ -857,7 +857,7 @@ export default function Register() {
               </div>
               <div className="text-xs text-slate-500 mt-1">{strengthLabel(score)}</div>
               <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-2.5 space-y-1.5">
-                {passwordChecks.map((check) => (
+                {passwordChecks.filter(check => !orderIntent || check.key !== 'match').map((check) => (
                   <div key={check.key} className="flex items-center gap-2 text-xs">
                     <span
                       className={`inline-flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-bold ${

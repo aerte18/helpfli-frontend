@@ -21,7 +21,7 @@ export default function AiWidget() {
     });
   }, []);
 
-  const fabHidden = open || busAiOpen;
+  const fabHidden = open || busAiOpen || ['/', '/create-order', '/register', '/login', '/verify-email', '/forgot-password', '/reset-password'].includes(location.pathname);
   const hideOnChat = isChatContextRoute(location);
   const isProvider = user?.role === "provider";
 

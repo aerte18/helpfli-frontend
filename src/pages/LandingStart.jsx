@@ -426,16 +426,16 @@ export default function LandingStart() {
 
               <div
                 key={quickStart.eyebrow}
-                className="mb-5 sm:mb-6 overflow-hidden rounded-2xl border border-indigo-100/90 bg-gradient-to-br from-indigo-50/90 via-white to-violet-50/40 px-4 py-4 sm:px-5 sm:py-5 shadow-sm"
+                className="mb-3 sm:mb-6 overflow-hidden rounded-2xl border border-indigo-100/90 bg-indigo-50/60 px-3 py-2 sm:px-5 sm:py-5"
               >
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-indigo-600 mb-2">
+                <p className="hidden sm:block text-[11px] font-semibold uppercase tracking-wider text-indigo-600 mb-2">
                   {quickStart.eyebrow}
                 </p>
                 <p className="text-sm sm:text-[15px] leading-relaxed text-slate-600">
                   {quickStart.lead}{" "}
                   <span className="font-semibold text-slate-900">{quickStart.emphasis}</span>
                 </p>
-                <ol className="mt-3 grid grid-cols-3 gap-1.5 divide-x divide-indigo-100/80 sm:mt-4 sm:gap-0">
+                <ol className="hidden sm:grid mt-3 grid-cols-3 gap-1.5 divide-x divide-indigo-100/80 sm:mt-4 sm:gap-0">
                   {quickStart.steps.map((step, index) => {
                     const StepIcon = step.Icon;
                     return (

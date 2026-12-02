@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { useRef } from 'react';
 import { BellRing, ClipboardList, Search } from "lucide-react";
 import { EVENT_TYPES, useTelemetry } from "../hooks/useTelemetry";
 
@@ -8,12 +9,16 @@ export default function NoProviderLeadCard({
   source = "search_no_results",
   onClearFilters,
   className = "",
+  compact = false,
 }) {
   const { track } = useTelemetry();
+  const entry = useRef(`search:${Date.now()}`).current;
   const params = new URLSearchParams({ source });
+  params.set('entry', entry);
   if (String(service).trim()) params.set("service", String(service).trim());
   if (String(location).trim()) params.set("location", String(location).trim());
   const orderUrl = `/create-order?${params.toString()}`;
+  if (compact) return <section className="rounded-xl border bg-slate-50 p-3 text-sm"><p>Brak dopasowanych profili Helpfli. Powyżej możesz sprawdzić wyniki zewnętrzne albo opisać zadanie dla wykonawców Helpfli.</p><Link className="mt-2 inline-flex min-h-[44px] items-center text-indigo-700 underline" to={orderUrl}>Opisz zadanie bezpłatnie</Link></section>;
 
   return (
     <section

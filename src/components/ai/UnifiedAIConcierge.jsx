@@ -939,12 +939,16 @@ export default function UnifiedAIConcierge({
 
   const createOrderForProvider = (provider) => {
     const providerId = provider.providerId || provider.id || provider._id;
+    if (!providerId) return;
+    const orderState = buildCreateOrderState(analysisResult?.orderDraft);
     trackOrderFormStart();
     if (providerId) trackProviderContact(String(providerId), 'ai_create_order_cta');
     navigate('/create-order', {
       state: {
-        ...buildCreateOrderState(analysisResult?.orderDraft),
-        recommendedProviderId: providerId,
+        ...orderState,
+        direct: true,
+        discoveryEntryId: `ai:${providerId}:${Date.now()}`,
+        preFilled: { ...orderState.preFilled, providerId, providerName: provider.name },
         matchMode: 'ai_provider_recommendation'
       }
     });
@@ -961,7 +965,7 @@ export default function UnifiedAIConcierge({
     const city = typeof state.preFilled?.location === 'string' ? state.preFilled.location.trim() : '';
     navigate('/home?' + params, { state: { marketplaceIntent: {
       service, description: state.preFilled?.description || input || seedQuery || '',
-      ...(city ? { city } : center ? { center } : {}),
+      ...(city && !city.includes(',') ? { city } : center ? { center } : city ? { city } : {}),
     } } });
     if (mode === 'modal' && onClose) onClose();
   };
@@ -1536,6 +1540,7 @@ export default function UnifiedAIConcierge({
               </div>
             ))}
             
+            {!showProvidersPanel && msgs.some(m => m.role === 'user') && !busy && <div className="mt-3 rounded-xl border bg-slate-50 p-3"><p className="text-xs text-slate-600">Nie musisz kończyć rozmowy, żeby samodzielnie sprawdzić wykonawców.</p><button type="button" onClick={openProviderSearch} className="mt-2 min-h-[44px] rounded-lg border bg-white px-3 text-sm text-indigo-700">Pokaż mapę i wszystkie źródła</button></div>}
             {/* Wyświetlanie wyników analizy */}
             {analysisResult && showBottomPanels && (
               <div className="mt-4 space-y-3">

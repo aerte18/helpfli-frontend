@@ -1,14 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { loadPlacesUiKit, uiKitPoints } from '../../lib/placesUiKit';
+import { placesRequestKey } from '../../utils/marketplaceSearch';
 
-export default function ExternalPlaces({ request, onSelect, onStatus }) {
+export default function ExternalPlaces({ request, onSelect, onStatus, attempt = 0, onRetry, retrying = false }) {
   const host = useRef(null);
   const [status, setStatus] = useState('loading');
+  const requestKey = placesRequestKey(request);
   useEffect(() => {
+    const currentRequest = JSON.parse(requestKey);
+    const bounds = { south: currentRequest[1], west: currentRequest[2], north: currentRequest[3], east: currentRequest[4] };
     let active = true;
     let element;
     let timeout;
-    const publish = next => { if (active) { setStatus(next.status); onStatus(next); } };
+    const publish = next => { if (active) { setStatus(next.status); onStatus({ ...next, requestKey }); } };
+    publish({ status: 'loading', count: 0, points: [] });
     const start = setTimeout(async () => {
       try {
         await loadPlacesUiKit();
@@ -17,7 +22,7 @@ export default function ExternalPlaces({ request, onSelect, onStatus }) {
         element.setAttribute('selectable', '');
         element.style.cssText = 'display:block;width:100%;color-scheme:light';
         const query = document.createElement('gmp-place-text-search-request');
-        query.maxResultCount = 5; query.locationRestriction = request.locationRestriction;
+        query.maxResultCount = 5; query.locationRestriction = bounds;
         query.requestedLanguage = 'pl'; query.requestedRegion = 'PL';
         const template = document.createElement('template');
         template.setAttribute('slot', 'details-item');
@@ -27,7 +32,7 @@ export default function ExternalPlaces({ request, onSelect, onStatus }) {
           clearTimeout(timeout);
           if (!active) return;
           const places = Array.isArray(element.places) ? element.places.slice(0, 5) : [];
-          publish({ status: places.length ? 'ok' : 'empty', count: places.length, points: uiKitPoints(places, request.locationRestriction || { south: 49, north: 55, west: 14, east: 24.5 }) });
+          publish({ status: places.length ? 'ok' : 'empty', count: places.length, points: uiKitPoints(places, bounds) });
         });
         element.addEventListener('gmp-error', () => { clearTimeout(timeout); publish({ status: 'unavailable', count: 0, points: [] }); });
         element.addEventListener('gmp-select', event => {
@@ -36,16 +41,17 @@ export default function ExternalPlaces({ request, onSelect, onStatus }) {
         host.current.replaceChildren(element);
         timeout = setTimeout(() => publish({ status: 'unavailable', count: 0, points: [] }), 12000);
         // Last property starts precisely one search, after handlers are installed.
-        query.textQuery = request.textQuery;
+        query.textQuery = currentRequest[0];
       } catch (_) { publish({ status: 'unavailable', count: 0, points: [] }); }
     }, 0);
     return () => { active = false; clearTimeout(start); clearTimeout(timeout); element?.remove(); };
-  }, [request, onSelect, onStatus]);
+  }, [requestKey, attempt, onSelect, onStatus]);
 
   return <div className="min-w-0 space-y-3">
     {status === 'loading' && <p role="status">Szukam firm zewnętrznych. Wyniki pojawią się tutaj i na mapie.</p>}
     {status === 'empty' && <p>Źródło nie zwróciło pasujących firm w tym obszarze.</p>}
     {status === 'unavailable' && <p role="status">Firm zewnętrznych nie udało się teraz wczytać. Nie oznacza to braku firm. Pozostałe funkcje Helpfli działają bez tego źródła.</p>}
+    {status === 'unavailable' && onRetry && <button type="button" disabled={retrying} onClick={onRetry} className="min-h-[44px] rounded-lg border px-3 text-sm disabled:opacity-50">{retrying ? 'Ponawiam…' : 'Ponów wczytywanie Google'}</button>}
     <div ref={host} className="min-w-0" />
   </div>;
 }

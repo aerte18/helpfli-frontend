@@ -1,12 +1,13 @@
 import React from "react";
 import { Star, MapPin } from "lucide-react";
+import { isVerifiedProvider } from '../../utils/marketplaceSearch';
 
 function planBadge(provider) {
   const rawLevel = String(provider.level || provider.providerTier || "").toLowerCase();
   if (provider.isPro || rawLevel.includes("pro") || rawLevel.includes("premium")) {
     return { label: "PRO", className: "bg-purple-100 text-purple-700 border-purple-200" };
   }
-  if (provider.verified) {
+  if (isVerifiedProvider(provider)) {
     return { label: "Zweryfikowany", className: "bg-emerald-100 text-emerald-700 border-emerald-200" };
   }
   return null;

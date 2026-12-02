@@ -205,7 +205,7 @@ export default function ServiceCategoryDropdown({
               ...cat,
               subcategories: sortSubcategories({
                 ...cat,
-                services: cat.subcategories
+                services: cat.subcategories.map(sub => ({ ...sub, name: sub.name || sub.name_pl || sub.label || '', slug: sub.slug || sub.id }))
               })
             };
           }
@@ -221,7 +221,7 @@ export default function ServiceCategoryDropdown({
         if (!ignore) {
                 const enriched = categories.map(cat => ({
                   ...cat,
-                  subcategories: sortSubcategories(cat)
+                  subcategories: sortSubcategories({ ...cat, services: cat.subcategories })
                 }));
                 setServiceCategories(sortCategoriesByOrder(enriched));
           setError(''); // Wyczyść błąd, jeśli dane są poprawne
@@ -427,7 +427,7 @@ export default function ServiceCategoryDropdown({
 
   // Zawsze pokazuj placeholder jeśli nie ma wybranej kategorii
   const displayText = selectedCategory && selectedCategory.name
-    ? selectedCategory.name
+    ? (selectedSubcategory?.name ? `${selectedCategory.name} · ${selectedSubcategory.name}` : selectedCategory.name)
     : placeholder;
 
   // Użyj przefiltrowanych kategorii jeśli jest filtrowanie, w przeciwnym razie wszystkie
@@ -591,7 +591,7 @@ export default function ServiceCategoryDropdown({
               </div>
             ) : (
               <div className="px-3 py-2 text-sm italic text-gray-500">
-                Wybierz kategorię z lewej strony
+                Wybierz kategorię z listy powyżej lub obok
               </div>
             )}
           </div>
