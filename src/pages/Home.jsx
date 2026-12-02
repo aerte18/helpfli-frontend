@@ -1,5 +1,5 @@
 import { apiUrl } from "@/lib/apiUrl";
-import { useEffect, useMemo, useState, useCallback, useRef } from "react";
+import { useEffect, useMemo, useState, useCallback, useRef, useReducer } from "react";
 import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import { useTelemetry } from "../hooks/useTelemetry";
 import ServiceCategoryDropdown from "../components/ServiceCategoryDropdown";
@@ -26,6 +26,8 @@ import LocationPicker from '../components/discovery/LocationPicker';
 import { useMarketplaceExternalSearch } from '../hooks/useMarketplaceExternalSearch';
 import { postDiscovery } from '../lib/discoveryApi';
 import { isVerifiedProvider, isPromotedProvider, isPolishPoint, pointInSearchArea } from '../utils/marketplaceSearch';
+import { createMarketplaceArea, marketplaceAreaReducer, hasPendingMarketplaceArea } from '../utils/marketplaceArea';
+import MarketplaceAreaPrompt from '../components/MarketplaceAreaPrompt';
 
 const MOBILE_VIEW_STORAGE_KEY = "quicksy_home_mobile_view_mode";
 
@@ -124,9 +126,19 @@ function MarketplaceHome() {
   const [activeFilters, setActiveFilters] = useState([]);
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const [clearCategoryTrigger, setClearCategoryTrigger] = useState(0);
-  const [maxDistance, setMaxDistance] = useState(initialIntent.radiusKm || 20);
+  const [area, dispatchArea] = useReducer(marketplaceAreaReducer, initialIntent, createMarketplaceArea);
+  const maxDistance = area.draft.radiusKm, appliedDistance = area.applied.radiusKm;
+  const userLocation = area.draft.center, searchLocation = area.applied.center;
+  const mapBbox = area.applied.bbox, townRecord = area.draft.location;
+  const areaPending = hasPendingMarketplaceArea(area);
+  useEffect(() => {
+    document.body.classList.toggle('qs-map-area-pending', areaPending && viewMode !== 'list');
+    return () => document.body.classList.remove('qs-map-area-pending');
+  }, [areaPending, viewMode]);
+  const setMaxDistance = useCallback(radiusKm => dispatchArea({ type: 'radius', radiusKm }), []);
+  const applySearchArea = useCallback(() => dispatchArea({ type: 'apply' }), []);
+  const locationAttempt = useRef(0);
   const [townQuery, setTownQuery] = useState(initialIntent.city || '');
-  const [townRecord, setTownRecord] = useState(initialIntent.location?.token ? initialIntent.location : null);
   const [selectedExternalId, setSelectedExternalId] = useState(null);
   const [externalUi, setExternalUi] = useState(null);
 
@@ -139,8 +151,8 @@ function MarketplaceHome() {
     if (filters.search) newActiveFilters.push(`"${filters.search}"`);
     if (filters.level && filters.level !== 'any') newActiveFilters.push(filters.level);
     if (filters.minRating) newActiveFilters.push(`Ocena ≥ ${filters.minRating}`);
-    if (maxDistance !== 20) {
-      newActiveFilters.push(`Promień ${maxDistance} km`);
+    if (appliedDistance !== 20) {
+      newActiveFilters.push(`Promień ${appliedDistance} km`);
     }
     if (filters.budgetMin || filters.budgetMax) {
       const min = filters.budgetMin || 0;
@@ -156,14 +168,9 @@ function MarketplaceHome() {
     });
     
     setActiveFilters(newActiveFilters);
-  }, [verifiedOnly, proOnly, filters, selectedServices, viewMode, maxDistance]);
-  const [userLocation, setUserLocation] = useState(() => {
-    const point = initialIntent.location?.center || initialIntent.center;
-    return isPolishPoint(point) ? point : null;
-  });
+  }, [verifiedOnly, proOnly, filters, selectedServices, viewMode, appliedDistance]);
   const [locationError, setLocationError] = useState(null);
-  // Obszar ustawia się automatycznie po zakończeniu przesuwania mapy.
-  const [mapBbox, setMapBbox] = useState(null);
+  // Przesunięcie/zoom i suwak zmieniają jedynie szkic. Zapytania używają area.applied.
   const [mapLoading, setMapLoading] = useState(false);
   const { user } = useAuth();
   const compare = useCompare();
@@ -193,17 +200,12 @@ function MarketplaceHome() {
 
   const handleMapAreaSearch = useCallback((vp) => {
     if (!vp?.bbox || !vp.isUserInteraction) return;
-    setMapLoading(true);
-    setMapBbox(vp.bbox);
+    dispatchArea({ type: 'viewport', viewport: vp });
+    setIsProviderListExpanded(false);
   }, []);
 
   const geoUsesBbox = !!mapBbox;
   const geoUsesRadius = !mapBbox;
-
-  // Tylko jawna zmiana promienia lub lokalizacji przywraca wyszukiwanie w promieniu.
-  useEffect(() => {
-    setMapBbox(null);
-  }, [maxDistance, userLocation?.lat, userLocation?.lng]);
 
   // Funkcja do pobierania geolokalizacji użytkownika
   const getUserLocation = useCallback(() => {
@@ -212,17 +214,21 @@ function MarketplaceHome() {
       return;
     }
 
+    const attempt = ++locationAttempt.current;
     navigator.geolocation.getCurrentPosition(
       (position) => {
+        if (attempt !== locationAttempt.current) return;
         const location = {
           lat: position.coords.latitude,
           lng: position.coords.longitude,
           source: 'gps',
         };
-        setUserLocation(location);
+        if (!isPolishPoint(location)) { setLocationError('Wybierz miejscowość w Polsce w filtrach.'); return; }
+        dispatchArea({ type: 'resolved', center: location }); setTownQuery('');
         setLocationError(null);
       },
       (error) => {
+        if (attempt !== locationAttempt.current) return;
         setLocationError('Nie udało się pobrać lokalizacji');
         // Never replace a denied location with a made-up Warsaw position.
       },
@@ -279,7 +285,7 @@ function MarketplaceHome() {
     const service = incomingIntent.service || incomingIntent.category;
     if (service) { setSelectedServiceSlugs([String(service)]); setSelectedServices([String(service)]); setFilters(previous => ({ ...previous, search: '' })); }
     const point = incomingIntent.location?.center || incomingIntent.center;
-    if (isPolishPoint(point)) { setUserLocation(point); setMapBbox(null); }
+    if (isPolishPoint(point)) { locationAttempt.current++; dispatchArea({ type: 'resolved', center: point, location: incomingIntent.location }); }
     if (incomingIntent.city) setTownQuery(incomingIntent.city);
   }, [incomingIntent]);
 
@@ -288,7 +294,7 @@ function MarketplaceHome() {
     const controller = new AbortController();
     postDiscovery('locations', { query: incomingIntent.city }, controller.signal).then(result => {
       const exact = result.items?.filter(x => x.label.localeCompare(incomingIntent.city, 'pl', { sensitivity: 'base' }) === 0) || [];
-      if (exact.length === 1) { setTownRecord(exact[0]); setUserLocation({ ...exact[0].center, label: exact[0].label }); }
+      if (exact.length === 1) { locationAttempt.current++; dispatchArea({ type: 'resolved', location: exact[0], center: { ...exact[0].center, label: exact[0].label } }); }
       else setLocationError('Wybierz konkretną miejscowość w filtrach — nie zakładamy automatycznie lokalizacji.');
     }).catch(() => { if (!controller.signal.aborted) setLocationError('Wybierz miejscowość w filtrach lub użyj lokalizacji.'); });
     return () => controller.abort();
@@ -472,20 +478,20 @@ function MarketplaceHome() {
       }
       
       // Po przesunięciu mapy obowiązuje bbox także w widoku listy.
-      if (geoUsesRadius && userLocation && p.lat && p.lng) {
+      if (geoUsesRadius && searchLocation && p.lat && p.lng) {
         const distance = calculateDistance(
-          userLocation.lat, 
-          userLocation.lng, 
+          searchLocation.lat,
+          searchLocation.lng,
           p.lat, 
           p.lng
         );
         p.distanceKm = Math.round(distance * 10) / 10;
-        const radiusKm = Number(maxDistance) || 50;
+        const radiusKm = Number(appliedDistance) || 50;
         if (radiusKm > 0 && distance > radiusKm) return false;
-      } else if (userLocation && p.lat && p.lng) {
+      } else if (searchLocation && p.lat && p.lng) {
         const distance = calculateDistance(
-          userLocation.lat,
-          userLocation.lng,
+          searchLocation.lat,
+          searchLocation.lng,
           p.lat,
           p.lng
         );
@@ -529,7 +535,7 @@ function MarketplaceHome() {
       return sorted;
     }
     return [...filtered].sort((a, b) => Number(isPromotedProvider(b)) - Number(isPromotedProvider(a)));
-  }, [providers, filters, quick, userLocation, maxDistance, geoUsesRadius, calculateDistance, verifiedOnly, proOnly, selectedServices, selectedServiceSlugs, sortBy]);
+  }, [providers, filters, quick, searchLocation, appliedDistance, geoUsesRadius, calculateDistance, verifiedOnly, proOnly, selectedServices, selectedServiceSlugs, sortBy]);
 
   // Podłączone do /api/search z filtrami
   useEffect(() => {
@@ -548,10 +554,10 @@ function MarketplaceHome() {
     if (selectedServiceSlugs.length > 0) qs.set("service", selectedServiceSlugs.join(","));
     if (geoUsesBbox && mapBbox) {
       qs.set("bbox", String(mapBbox));
-    } else if (geoUsesRadius && userLocation?.lat != null && userLocation?.lng != null) {
-      qs.set("lat", String(userLocation.lat));
-      qs.set("lng", String(userLocation.lng));
-      qs.set("radius", String(maxDistance || 50));
+    } else if (geoUsesRadius && searchLocation?.lat != null && searchLocation?.lng != null) {
+      qs.set("lat", String(searchLocation.lat));
+      qs.set("lng", String(searchLocation.lng));
+      qs.set("radius", String(appliedDistance || 50));
     }
 
     (async () => {
@@ -645,7 +651,7 @@ function MarketplaceHome() {
     })();
 
     return () => controller.abort();
-  }, [filters, quick, verifiedOnly, proOnly, selectedServiceSlugs, mapBbox, geoUsesBbox, geoUsesRadius, maxDistance, userLocation, trackClientApiError, trackSearch]);
+  }, [filters, quick, verifiedOnly, proOnly, selectedServiceSlugs, mapBbox, geoUsesBbox, geoUsesRadius, appliedDistance, searchLocation, trackClientApiError, trackSearch]);
 
   // Gdy zmieniają się filtry / wyszukiwanie tekstowe / kategorie – reset bbox,
   // żeby nie zostać uwięzionym w starym obszarze mapy.
@@ -681,15 +687,17 @@ function MarketplaceHome() {
 
   const center = userLocation ? [userLocation.lat, userLocation.lng] : [52, 19];
   const externalSearch = useMarketplaceExternalSearch({ services: selectedServiceSlugs, query: filters.search,
-    center: userLocation, bbox: mapBbox, radiusKm: maxDistance, location: townRecord, city: userLocation?.label || initialIntent.city || '',
-    verifiedOnly, proOnly, filters });
+    ...area.applied, city: searchLocation?.label || '',
+    verifiedOnly, proOnly, filters, areaRevision: area.revision, areaPending });
   const onExternalStatus = useCallback(status => setExternalUi(status), []);
   const onExternalSelect = useCallback(id => { setSelectedExternalId(id); setIsProviderListExpanded(true); }, []);
+  const onExternalClose = useCallback(() => setSelectedExternalId(null), []);
+  useEffect(() => { if (externalSearch.status === 'loading') setSelectedExternalId(null); }, [externalSearch.status]);
   const externalPoints = useMemo(() => externalSearch.status === 'ready' ? [
     ...(externalUi?.points || []),
     ...(externalSearch.data?.businesses || []).filter(b => b.position).map(b => ({ id: `web:${b.sourceId}`, ...b.position })),
-  ].filter(point => pointInSearchArea(point, { bbox: mapBbox, center: userLocation, radiusKm: maxDistance })) : [],
-    [externalUi, externalSearch.status, externalSearch.data, mapBbox, userLocation, maxDistance]);
+  ].filter(point => pointInSearchArea(point, area.applied)) : [],
+    [externalUi, externalSearch.status, externalSearch.data, area.applied]);
   const mapProviders = useMemo(() => list.filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lng)), [list]);
   useEffect(() => { setSelectedExternalId(null); setExternalUi(null); }, [externalSearch.data?.searchId]);
 
@@ -733,7 +741,8 @@ function MarketplaceHome() {
   const clearHomeFilters = useCallback(() => {
     setVerifiedOnly(false);
     setProOnly(false);
-    setMaxDistance(20);
+    dispatchArea({ type: 'clear' });
+    setTownQuery(searchLocation?.label || '');
     setSelectedServices([]);
     setSelectedServiceSlugs([]);
     updateFilters({});
@@ -742,7 +751,7 @@ function MarketplaceHome() {
     setSearchParams(clearedParams);
     setActiveFilters([]);
     setClearCategoryTrigger((prev) => prev + 1);
-  }, [updateFilters, searchParams, setSearchParams]);
+  }, [updateFilters, searchParams, setSearchParams, searchLocation?.label]);
 
   const handleMobileCategorySelect = useCallback((sel) => {
     handleCategorySelect(sel);
@@ -873,10 +882,12 @@ function MarketplaceHome() {
                   <span className="shrink-0 font-semibold text-slate-800 tabular-nums">{maxDistance} km</span>
                 </div>
                 <p className="text-xs text-slate-500">
-                  {mapBbox ? "Wyniki z obszaru mapy. Zmień promień, aby wrócić do wybranej lokalizacji."
-                    : userLocation ? "Wykonawcy w promieniu od wybranej lokalizacji."
+                  {mapBbox ? "Wyniki z ostatnio przeszukanego obszaru mapy."
+                    : searchLocation ? `Wyświetlane wyniki: promień ${appliedDistance} km od wybranej lokalizacji.`
                     : "Ustaw miejscowość w filtrach lub użyj swojej lokalizacji, aby zawęzić wyniki."}
                 </p>
+                {areaPending && <MarketplaceAreaPrompt mode={area.draft.mode} radiusKm={maxDistance}
+                  busy={mapLoading || externalSearch.status === 'loading'} onApply={applySearchArea} />}
               </div>
             </div>
           )}
@@ -926,14 +937,17 @@ function MarketplaceHome() {
         showDistanceFilter
         locationPicker={externalSearch.config?.locationsEnabled ? <LocationPicker config={externalSearch.config}
           city={townQuery} location={townRecord} onChange={(city, location) => {
-            setTownQuery(city); setTownRecord(location);
-            if (location?.center) { setUserLocation({ ...location.center, source: 'selected', label: location.label }); setLocationError(null); }
+            setTownQuery(city);
+            if (!location) dispatchArea({ type: 'locationText' });
+            if (location?.center) { locationAttempt.current++; dispatchArea({ type: 'location', location,
+              center: { ...location.center, source: 'selected', label: location.label } }); setLocationError(null); }
           }} /> : null}
         verifiedOnly={verifiedOnly}
         proOnly={proOnly}
         onVerifiedOnlyChange={setVerifiedOnly}
         onProOnlyChange={setProOnly}
         onApply={() => {
+          if (area.draft.mode === 'radius') applySearchArea();
           setShowAdvancedFilters(false);
         }}
         onClear={clearHomeFilters}
@@ -946,7 +960,9 @@ function MarketplaceHome() {
         expanded={isProviderListExpanded} onExpandedChange={setIsProviderListExpanded}
         hidePanel={showAdvancedFilters} dockTop={mapProviderDockTopPx}
         providers={list} visibleProviders={providersInList} externalSearch={externalSearch} externalCount={externalUi?.count || 0}
-        selectedExternalId={selectedExternalId} onExternalSelect={onExternalSelect} onExternalStatus={onExternalStatus}
+        areaPrompt={areaPending ? <MarketplaceAreaPrompt floating mode={area.draft.mode} radiusKm={maxDistance}
+          busy={mapLoading || externalSearch.status === 'loading'} onApply={applySearchArea} /> : null}
+        selectedExternalId={selectedExternalId} onExternalSelect={onExternalSelect} onExternalClose={onExternalClose} onExternalStatus={onExternalStatus}
         onSelect={p => { trackProviderView(p.id); handleSelect(p); }} onQuote={handleQuote}
         onCompare={toggleCompare} comparedIds={compare.items.map(p => p.id)}
         service={filters.search || selectedServiceSlugs[0] || ''} onClear={clearHomeFilters}
@@ -965,7 +981,7 @@ function MarketplaceHome() {
           height="h-full" searchCenter={userLocation} autoLocate={false} onRequestLocation={getUserLocation}
           onSelect={p => { trackProviderView(p.id); handleSelect(p); }} onQuickView={handleQuickView}
           onCompare={toggleCompare} profileCoords={profileCoords}
-          onViewportSearch={handleMapAreaSearch} autoViewportSearch mapLoading={mapLoading}
+          onViewportChange={handleMapAreaSearch} mapLoading={mapLoading}
           externalPoints={externalPoints} selectedExternalId={selectedExternalId} onExternalSelect={onExternalSelect}
           showImmersiveControl={isMobileViewport && !showAdvancedFilters} mapImmersive={mapMobileImmersive}
           onToggleMapImmersive={() => setMapMobileImmersive(v => !v)} />}

@@ -233,6 +233,7 @@ export default function MapViewEnhanced({
   // Nowe (opcjonalne) propsy do obsługi „Szukaj w tym obszarze" i kropki użytkownika.
   profileCoords = null,
   onViewportSearch,
+  onViewportChange,
   mapLoading = false,
   showImmersiveControl = false,
   mapImmersive = false,
@@ -261,8 +262,9 @@ export default function MapViewEnhanced({
     setPendingViewport(vp);
     // Pierwszy viewport po inicjalizacji to baseline – nie pokazuj wtedy przycisku.
     setLastFetchedViewport((prev) => prev || vp);
+    onViewportChange?.(vp);
     if (autoViewportSearch && vp.isUserInteraction) onViewportSearch?.(vp);
-  }, [autoViewportSearch, onViewportSearch]);
+  }, [autoViewportSearch, onViewportSearch, onViewportChange]);
 
   const showSearchHereBtn = useMemo(() => {
     if (!onViewportSearch) return false;
@@ -332,7 +334,7 @@ export default function MapViewEnhanced({
           <Marker key={`external-${point.id}`} position={[point.lat, point.lng]} icon={externalIcon}
             title={`Firma zewnętrzna ${index + 1}`} eventHandlers={{ click: () => onExternalSelect?.(point.id) }}>
             <Popup><div className="space-y-2"><p>Publiczna wizytówka firmy — nie profil Helpfli.</p>
-              <button type="button" className="min-h-[44px] text-indigo-700 underline" onClick={() => onExternalSelect?.(point.id)}>Pokaż dane firmy na Helpfli</button>
+              <button type="button" className="min-h-[44px] text-indigo-700 underline" onClick={() => onExternalSelect?.(point.id)}>Zobacz profil firmy zewnętrznej</button>
             </div></Popup>
           </Marker>
         ))}
@@ -350,11 +352,11 @@ export default function MapViewEnhanced({
         />
 
         {/* „Szukaj w tym obszarze" — tylko jeśli rodzic przekazał handler */}
-        {onViewportSearch && (
+        {(onViewportSearch || onViewportChange) && (
           <>
             <MapViewportTracker onViewportChange={handleViewportChange} />
             <SearchThisAreaButton
-              visible={!autoViewportSearch && showSearchHereBtn}
+              visible={Boolean(onViewportSearch) && !autoViewportSearch && showSearchHereBtn}
               loading={mapLoading}
               onClick={handleSearchThisArea}
               label="Przeszukaj ten obszar"

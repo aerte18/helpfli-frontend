@@ -3,12 +3,13 @@ import { useDiscoveryConfig } from './useDiscoveryConfig';
 import { postDiscovery } from '../lib/discoveryApi';
 import { shouldRefreshExternal, mergeExternalResults, parseViewport, externalFilterNotice } from '../utils/marketplaceSearch';
 
-export function useMarketplaceExternalSearch({ services, query, center, bbox, radiusKm, location, city, verifiedOnly, proOnly, filters }) {
+export function useMarketplaceExternalSearch({ services, query, center, bbox, radiusKm, location, city, verifiedOnly, proOnly, filters, areaRevision = 0, areaPending = false }) {
   const { config } = useDiscoveryConfig();
   const [state, setState] = useState({ status: 'idle', data: null, message: '' });
   const [retry, setRetry] = useState(0);
   const previous = useRef(null), currentData = useRef(null), lastAttempt = useRef(0), sessionRequests = useRef([]), retryVersion = useRef(0);
   const serviceKey = JSON.stringify([...new Set(services || [])].sort());
+  const appliedRevision = useRef(areaRevision);
   const lat = center?.lat, lng = center?.lng, token = location?.token;
   const blocked = externalFilterNotice({ verifiedOnly, proOnly, filters });
   useEffect(() => {
@@ -17,10 +18,12 @@ export function useMarketplaceExternalSearch({ services, query, center, bbox, ra
       setState(s => s.status === 'idle' && !s.data ? s : { status: 'idle', data: null, message: '' });
       return;
     }
-    const force = retry !== retryVersion.current; retryVersion.current = retry;
+    const force = retry !== retryVersion.current || areaRevision !== appliedRevision.current;
+    retryVersion.current = retry;
     const criteria = { services: JSON.parse(serviceKey), query: query || '', ...(bbox ? { bbox } : center ? { center: { lat, lng } } : {}), radiusKm,
       ...(token && !bbox ? { location: { token } } : {}), ...(city ? { city } : {}) };
     if (blocked) { setState(s => ({ ...s, status: 'paused', message: blocked })); return; }
+    if (areaPending) { setState(s => ({ ...s, status: s.data ? 'ready' : 'paused', message: s.data ? '' : 'Zatwierdź obszar, aby rozpocząć wyszukiwanie zewnętrzne.' })); return; }
     if (!criteria.services.length && !criteria.query.trim()) { setState(s => ({ ...s, status: 'paused', message: 'Wybierz usługę w dotychczasowych filtrach. Profile Helpfli możesz przeglądać od razu.' })); return; }
     if (!bbox && !center && !token && !city) { setState(s => ({ ...s, status: 'paused', message: 'Ustaw lokalizację w filtrach lub przybliż i przesuń mapę.' })); return; }
     const viewport = parseViewport(bbox);
@@ -43,6 +46,7 @@ export function useMarketplaceExternalSearch({ services, query, center, bbox, ra
         if (!active || controller.signal.aborted) return;
         if (!result.searchId) { setState(s => ({ ...s, status: 'paused', message: result.message || 'Doprecyzuj usługę i lokalizację.' })); return; }
         previous.current = criteria;
+        appliedRevision.current = areaRevision;
         const merged = mergeExternalResults(currentData.current, result); currentData.current = merged;
         setState({ status: 'ready', data: merged, message: '' });
       } catch (e) {
@@ -54,7 +58,7 @@ export function useMarketplaceExternalSearch({ services, query, center, bbox, ra
     return () => { active = false; controller.abort(); clearTimeout(timer); clearTimeout(timeout); };
     // View mode, sorting and provider-card selection intentionally never trigger paid requests.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [config?.enabled, serviceKey, query, lat, lng, bbox, radiusKm, token, city, blocked, retry]);
+  }, [config?.enabled, serviceKey, query, lat, lng, bbox, radiusKm, token, city, blocked, retry, areaRevision, areaPending]);
   const refresh = useCallback(() => { previous.current = null; setRetry(n => n + 1); }, []);
   return { ...state, config, refresh };
 }

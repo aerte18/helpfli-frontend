@@ -399,6 +399,9 @@ html.qs-map-route-scroll-lock body {
 }
 
 /* Mapa mobile — tryb immersyjny: pełny ekran */
+body.qs-map-area-pending button[data-testid="ai-fab"] {
+  display: none !important;
+}
 @media (max-width: 1023px) {
   body.qs-map-immersive header.qs-app-navbar,
   body.qs-map-immersive nav.qs-app-breadcrumb-tray,
@@ -422,7 +425,7 @@ html.qs-map-route-scroll-lock body {
   body.has-mobile-tab.qs-map-immersive .qs-provider-map-stack {
     bottom: 0 !important;
   }
-  body.qs-map-immersive .qs-home-map-shell > .qs-home-map-shell-interactive:not([data-marketplace-map]),
+  body.qs-map-immersive .qs-home-map-shell > .qs-home-map-shell-interactive:not([data-marketplace-map]):not([data-map-area-action]),
   body.qs-map-immersive .qs-provider-map-stack > .qs-home-map-shell-interactive:not(:last-child) {
     display: none !important;
   }

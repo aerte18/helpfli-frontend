@@ -204,7 +204,7 @@ export default function AdvancedFilters({
             <div>
               <h3 className="text-sm font-semibold text-[var(--qs-color-text)] mb-1">Zasięg wyszukiwania</h3>
               <p className="text-xs text-[var(--qs-color-muted)] mb-3">
-                Początkowo szukamy w promieniu od wybranej lokalizacji. Przesunięcie mapy wybiera nowy obszar; zmiana lista/mapa zachowuje kryteria.
+                Suwak i miejscowość przygotowują nowy obszar. Kliknij „Zastosuj”, aby odświeżyć wyniki. Przesunięcie lub zoom mapy wymaga osobnego potwierdzenia na mapie.
               </p>
               {locationPicker}
               <div>
@@ -215,6 +215,7 @@ export default function AdvancedFilters({
                   max="100"
                   step="5"
                   value={maxDistance || 50}
+                  aria-label="Promień wyszukiwania w kilometrach"
                   onChange={(e) => onMaxDistanceChange(parseInt(e.target.value))}
                   className="w-full"
                 />

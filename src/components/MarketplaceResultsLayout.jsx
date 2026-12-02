@@ -5,8 +5,8 @@ import MarketplaceExternalResults from './discovery/MarketplaceExternalResults';
 import { isVerifiedProvider, isPromotedProvider } from '../utils/marketplaceSearch';
 
 export default function MarketplaceResultsLayout({ viewMode, onViewChange, mobile, expanded, onExpandedChange, toolbar, map,
-  providers, visibleProviders, externalSearch, externalCount = 0, selectedExternalId, onExternalSelect, onExternalStatus,
-  onSelect, onQuote, onCompare, comparedIds, onClear, service, showAll, onShowAll, dockTop, hidePanel }) {
+  providers, visibleProviders, externalSearch, externalCount = 0, selectedExternalId, onExternalSelect, onExternalClose, onExternalStatus,
+  onSelect, onQuote, onCompare, comparedIds, onClear, service, showAll, onShowAll, dockTop, hidePanel, areaPrompt }) {
   const mapMode = viewMode === 'map';
   const total = providers.length + (externalSearch.status === 'ready' ? (externalSearch.data?.businesses?.length || 0) + externalCount : 0);
   return <div data-marketplace-layout className={mapMode ? 'qs-home-map-shell' : `mx-auto mt-4 grid max-w-6xl gap-6 px-4 pb-24 ${viewMode === 'split' ? 'lg:grid-cols-[1.1fr_520px]' : 'grid-cols-1'}`}>
@@ -27,12 +27,12 @@ export default function MarketplaceResultsLayout({ viewMode, onViewChange, mobil
         </div>)}
         {!providers.length && <NoProviderLeadCard service={service} source="search_no_results" onClearFilters={onClear} />}
         {!mapMode && !showAll && providers.length > visibleProviders.length && <button type="button" className="min-h-[44px] w-full rounded-xl border bg-white px-4 py-2 text-sm" onClick={onShowAll}>Pokaż więcej profili Helpfli</button>}
-        {externalSearch.config?.enabled && <MarketplaceExternalResults compact={mapMode} search={externalSearch} selectedId={selectedExternalId} onSelect={onExternalSelect} onStatus={onExternalStatus} />}
+        {externalSearch.config?.enabled && <MarketplaceExternalResults compact={mapMode} search={externalSearch} selectedId={selectedExternalId} onSelect={onExternalSelect} onClose={onExternalClose} onStatus={onExternalStatus} />}
       </div>
     </div>
     <div data-marketplace-map className={viewMode === 'list' ? 'hidden' : mapMode ? 'qs-home-map-shell-interactive relative z-0 min-h-0 flex-1 overflow-hidden bg-slate-100' : 'relative z-0 isolate h-[520px] lg:sticky lg:top-[92px]'}>
       <div className="absolute inset-0">{map}</div>
-      <div className="pointer-events-none absolute bottom-3 left-3 right-3 z-[400] flex flex-wrap gap-2 text-[11px]">
+      <div className={`pointer-events-none absolute ${areaPrompt ? 'bottom-36' : 'bottom-3'} left-3 right-3 z-[400] flex flex-wrap gap-2 text-[11px]`}>
         <span className="rounded-full border bg-white/95 px-2 py-1 shadow">Helpfli: kolorowe profile</span>
         <span className="rounded-full border bg-white/95 px-2 py-1 shadow">Z: firma zewnętrzna, niezweryfikowana przez Helpfli</span>
       </div>
@@ -45,6 +45,7 @@ export default function MarketplaceResultsLayout({ viewMode, onViewChange, mobil
       <button type="button" aria-label="Pokaż mapę wykonawców" className="min-h-[44px] rounded-lg border px-3" onClick={() => onViewChange('map')}>Mapa</button>
       {!mobile && <button type="button" aria-label="Pokaż listę i mapę" className="min-h-[44px] rounded-lg border px-3" onClick={() => onViewChange('split')}>Lista i mapa</button>}
     </div>
-    {mapMode && !hidePanel && !expanded && <button type="button" aria-expanded={expanded} className={`qs-home-map-shell-interactive fixed z-[45] flex min-h-[44px] items-center gap-2 rounded-full border bg-white px-4 py-2 text-sm shadow ${mobile ? 'left-3 qs-fixed-guest-near-bottom' : 'right-4'}`} style={!mobile ? { top: dockTop + 4 } : undefined} onClick={() => onExpandedChange(!expanded)}><Users className="h-4 w-4" aria-hidden />Wyniki ({total}) +</button>}
+    {viewMode !== 'list' && !hidePanel && areaPrompt}
+    {mapMode && !hidePanel && !expanded && !areaPrompt && <button type="button" aria-expanded={expanded} className={`qs-home-map-shell-interactive fixed z-[45] flex min-h-[44px] items-center gap-2 rounded-full border bg-white px-4 py-2 text-sm shadow ${mobile ? 'left-3 qs-fixed-guest-near-bottom' : 'right-4'}`} style={!mobile ? { top: dockTop + 4 } : undefined} onClick={() => onExpandedChange(!expanded)}><Users className="h-4 w-4" aria-hidden />Wyniki ({total}) +</button>}
   </div>;
 }
