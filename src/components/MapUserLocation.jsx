@@ -198,9 +198,20 @@ export function MapViewportTracker({ onViewportChange, debounceMs = 350 }) {
 
   // pierwszy strzał po zamontowaniu
   useEffect(() => {
+    const markUser = () => { lastUserActionRef.current = true; };
+    const container = map.getContainer();
+    container.addEventListener('wheel', markUser, { passive: true });
+    container.addEventListener('dblclick', markUser);
+    container.addEventListener('keydown', markUser);
+    const zoomControl = container.querySelector('.leaflet-control-zoom');
+    zoomControl?.addEventListener('pointerdown', markUser);
     const t = setTimeout(() => emit(map, false), 30);
     return () => {
       clearTimeout(t);
+      container.removeEventListener('wheel', markUser);
+      container.removeEventListener('dblclick', markUser);
+      container.removeEventListener('keydown', markUser);
+      zoomControl?.removeEventListener('pointerdown', markUser);
       if (timerRef.current) clearTimeout(timerRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

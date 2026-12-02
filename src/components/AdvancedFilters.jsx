@@ -12,6 +12,7 @@ export default function AdvancedFilters({
   locationError,
   onRequestLocation,
   showDistanceFilter = false,
+  locationPicker = null,
   verifiedOnly = false,
   proOnly = false,
   onVerifiedOnlyChange,
@@ -121,6 +122,8 @@ export default function AdvancedFilters({
                   handleFilterChange('subcategory', categoryData.subcategory);
                   handleFilterChange('categoryId', categoryData.categoryId);
                   handleFilterChange('subcategoryId', categoryData.subcategoryId);
+                  handleFilterChange('categorySlug', categoryData.categorySlug);
+                  handleFilterChange('subcategorySlug', categoryData.subcategorySlug);
                 }}
                 placeholder="Wybierz kategorię"
                 showIcon={false}
@@ -201,8 +204,9 @@ export default function AdvancedFilters({
             <div>
               <h3 className="text-sm font-semibold text-[var(--qs-color-text)] mb-1">Zasięg wyszukiwania</h3>
               <p className="text-xs text-[var(--qs-color-muted)] mb-3">
-                Wykonawcy w promieniu od Twojej lokalizacji (widok listy).
+                Początkowo szukamy w promieniu od wybranej lokalizacji. Przesunięcie mapy wybiera nowy obszar; zmiana lista/mapa zachowuje kryteria.
               </p>
+              {locationPicker}
               <div>
                 <label className="block text-xs text-[var(--qs-color-muted)] mb-1.5 font-medium">Promień (km)</label>
                 <input

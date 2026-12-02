@@ -17,7 +17,7 @@ export default function ProviderMiniCards({ providers = [], onSelect, onCreateOr
 
   return (
     <div className="mt-2 ml-11 max-w-lg space-y-1.5">
-      <p className="text-[11px] text-slate-500">Wykonawcy w okolicy</p>
+      <p className="text-[11px] text-slate-500">Profile Helpfli w okolicy. Na mapie możesz też sprawdzić oznaczone wyniki zewnętrzne.</p>
       {providers.slice(0, 3).map((provider, idx) => {
         const id = provider.providerId || provider.id || provider._id;
         const badge = planBadge(provider);
@@ -28,6 +28,7 @@ export default function ProviderMiniCards({ providers = [], onSelect, onCreateOr
           >
             <div className="min-w-0 flex-1 flex flex-wrap items-center gap-1.5">
               <span className="font-medium text-slate-900 truncate">{provider.name}</span>
+              <span className="rounded border border-indigo-200 bg-indigo-50 px-1 text-[9px] text-indigo-800">Helpfli</span>
               {badge && (
                 <span className={`text-[9px] font-bold px-1 py-0 rounded border ${badge.className}`}>
                   {badge.label}

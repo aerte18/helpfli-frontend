@@ -25,8 +25,6 @@ import { useAuth } from "../context/AuthContext";
 import { EVENT_TYPES, useTelemetry } from "../hooks/useTelemetry";
 import TrustSignals from "../components/TrustSignals";
 import { loadOrderDraft } from "../utils/orderDraft";
-import { useDiscoveryConfig } from "../hooks/useDiscoveryConfig";
-import DiscoveryForm from "../components/discovery/DiscoveryForm";
 
 const LANDING_FAQS = [
   {
@@ -249,7 +247,6 @@ export default function LandingStart() {
   const { user } = useAuth();
   const { track } = useTelemetry();
   const [query, setQuery] = useState("");
-  const { config: discoveryConfig } = useDiscoveryConfig();
   const [audience, setAudience] = useState("client");
   const [aiOpen, setAiOpen] = useState(false);
   const [showLiveCamera, setShowLiveCamera] = useState(false);
@@ -424,12 +421,8 @@ export default function LandingStart() {
                 </div>
               )}
               <h1 className="mb-3 text-[1.65rem] font-bold leading-tight tracking-tight sm:mb-4 sm:text-3xl md:text-4xl lg:text-5xl whitespace-pre-line" style={{ color: 'var(--foreground)' }}>
-                {audience === "provider" ? "Pozyskuj zlecenia\nw swojej okolicy" : discoveryConfig?.enabled ? "Opisz, czego potrzebujesz.\nZnajdziemy pomoc w Twojej okolicy." : "Znajdź lokalnego fachowca\ni porównaj oferty"}
+                {audience === "provider" ? "Pozyskuj zlecenia\nw swojej okolicy" : "Znajdź lokalnego fachowca\ni porównaj oferty"}
               </h1>
-
-              {discoveryConfig?.enabled && audience === "client" && <div className="mb-6 rounded-2xl border border-slate-200 bg-white p-4 text-slate-900">
-                <DiscoveryForm config={discoveryConfig} onSubmit={values => nav('/home?view=map&source=discovery', { state: { discovery: values } })} />
-              </div>}
 
               <div
                 key={quickStart.eyebrow}

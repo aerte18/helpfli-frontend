@@ -2,7 +2,8 @@ import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
   testDir: './tests/e2e',
-  testMatch: 'discovery.spec.ts',
+  // The separate DiscoveryForm flow is retired; cover the integrated Home instead.
+  testMatch: 'marketplace-integrated.spec.ts',
   timeout: 45000,
   expect: { timeout: 15000 },
   workers: 1,

@@ -1,22 +1,14 @@
 import { apiUrl } from "@/lib/apiUrl";
-import { useEffect, useMemo, useState, useCallback, lazy, Suspense } from "react";
-import { useNavigate, useSearchParams, useLocation, Link } from "react-router-dom";
+import { useEffect, useMemo, useState, useCallback, useRef } from "react";
+import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import { useTelemetry } from "../hooks/useTelemetry";
-import { UI } from "../i18n/pl_ui";
 import ServiceCategoryDropdown from "../components/ServiceCategoryDropdown";
-import { CATEGORY_ICONS } from "../components/icons/QuicksyCategoryIcons";
-import QuickFilters from "../components/QuickFilters";
-import ProviderCard from "../components/ProviderCard";
-import ProviderAvatar from "../components/ProviderAvatar";
 import MapViewEnhanced from "../components/MapViewEnhanced";
 import TopProviders from "../components/TopProviders";
-import Testimonials from "../components/Testimonials";
 import MiniFAQ from "../components/MiniFAQ";
 import CompareBar from "../components/CompareBar";
 import CompareModal from "../components/CompareModal";
-import QuickActionBar from "../components/QuickActionBar";
 import ResultsToolbar from "../components/ResultsToolbar";
-import FilterChips from "../components/FilterChips";
 import AdvancedFilters from "../components/AdvancedFilters";
 import Footer from "../components/Footer";
 import FoundingProviderPopup from "../components/FoundingProviderPopup";
@@ -27,9 +19,13 @@ import { useAuth } from "../context/AuthContext";
 import WelcomeCreditBanner from "../components/WelcomeCreditBanner";
 import useCompare from "../hooks/useCompare";
 import SEOHead from "../components/SEOHead";
-import { ShieldCheck, Star, Sparkles, List, Map, LayoutGrid, Wallet, MapPin, Users, SlidersHorizontal } from "lucide-react";
+import { MapPin, SlidersHorizontal } from "lucide-react";
 import MobileViewModeToggle from "../components/ui/MobileViewModeToggle";
-import NoProviderLeadCard from "../components/NoProviderLeadCard";
+import MarketplaceResultsLayout from '../components/MarketplaceResultsLayout';
+import LocationPicker from '../components/discovery/LocationPicker';
+import { useMarketplaceExternalSearch } from '../hooks/useMarketplaceExternalSearch';
+import { postDiscovery } from '../lib/discoveryApi';
+import { isVerifiedProvider, isPromotedProvider, isPolishPoint, pointInSearchArea } from '../utils/marketplaceSearch';
 
 const MOBILE_VIEW_STORAGE_KEY = "quicksy_home_mobile_view_mode";
 
@@ -99,26 +95,14 @@ const DEMO_PROVIDERS = [
   },
 ];
 
-/** Wybrane kafelki „Popularne usługi” przekazują pełny tekst etykiety; backend zwraca inne nazwy (np. „Hydraulika”). */
-function matchesSelectedServiceLabel(selected, haystack) {
-  const sel = String(selected).toLowerCase().trim();
-  if (!sel) return true;
-  const flat = haystack.map(String).map((s) => s.toLowerCase());
-  if (flat.some((h) => h === sel || h.includes(sel) || sel.includes(h))) return true;
-  const head = sel.split(/[–—\-]/)[0].trim().toLowerCase();
-  if (head.length >= 2 && flat.some((h) => h.includes(head))) return true;
-  const tokens = head.split(/\s+/).filter((t) => t.length >= 4);
-  return tokens.some((t) => flat.some((h) => h.includes(t)));
-}
-
-const DiscoveryWorkspace = lazy(() => import('./Discovery'));
 export default function Home() {
-  const location = useLocation();
-  const isDiscovery = new URLSearchParams(location.search).get('source') === 'discovery';
-  if (isDiscovery) return <Suspense fallback={<p role="status">Przygotowuję mapę wyników…</p>}><DiscoveryWorkspace /></Suspense>;
   return <MarketplaceHome />;
 }
 function MarketplaceHome() {
+  const route = useLocation();
+  const incomingIntent = route.state?.marketplaceIntent || route.state?.discovery;
+  const initialIntent = useRef(incomingIntent || {}).current;
+  const handledIntent = useRef(null);
   const [searchParams, setSearchParams] = useSearchParams();
   const [filters, setFilters] = useState({});
   const { trackSearch, trackFilterApplied, trackCategorySelected, trackProviderView, trackProviderCompare, trackClientApiError } = useTelemetry();
@@ -140,7 +124,11 @@ function MarketplaceHome() {
   const [activeFilters, setActiveFilters] = useState([]);
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const [clearCategoryTrigger, setClearCategoryTrigger] = useState(0);
-  const [maxDistance, setMaxDistance] = useState(50); // km — promień w widoku listy
+  const [maxDistance, setMaxDistance] = useState(initialIntent.radiusKm || 20);
+  const [townQuery, setTownQuery] = useState(initialIntent.city || '');
+  const [townRecord, setTownRecord] = useState(initialIntent.location?.token ? initialIntent.location : null);
+  const [selectedExternalId, setSelectedExternalId] = useState(null);
+  const [externalUi, setExternalUi] = useState(null);
 
   // Aktualizuj activeFilters gdy zmieniają się filtry
   useEffect(() => {
@@ -151,7 +139,7 @@ function MarketplaceHome() {
     if (filters.search) newActiveFilters.push(`"${filters.search}"`);
     if (filters.level && filters.level !== 'any') newActiveFilters.push(filters.level);
     if (filters.minRating) newActiveFilters.push(`Ocena ≥ ${filters.minRating}`);
-    if (viewMode === "list" && maxDistance !== 50) {
+    if (maxDistance !== 20) {
       newActiveFilters.push(`Promień ${maxDistance} km`);
     }
     if (filters.budgetMin || filters.budgetMax) {
@@ -169,9 +157,12 @@ function MarketplaceHome() {
     
     setActiveFilters(newActiveFilters);
   }, [verifiedOnly, proOnly, filters, selectedServices, viewMode, maxDistance]);
-  const [userLocation, setUserLocation] = useState(null);
+  const [userLocation, setUserLocation] = useState(() => {
+    const point = initialIntent.location?.center || initialIntent.center;
+    return isPolishPoint(point) ? point : null;
+  });
   const [locationError, setLocationError] = useState(null);
-  // bbox (prostokąt z widoku mapy) ustawiany po kliknięciu „Przeszukaj ten obszar".
+  // Obszar ustawia się automatycznie po zakończeniu przesuwania mapy.
   const [mapBbox, setMapBbox] = useState(null);
   const [mapLoading, setMapLoading] = useState(false);
   const { user } = useAuth();
@@ -197,29 +188,22 @@ function MarketplaceHome() {
     [trackCategorySelected]
   );
 
-  // Fallback dla kropki „ja" na mapie, gdy GPS odmówi.
-  const profileCoords = useMemo(() => {
-    const lat = user?.locationCoords?.lat;
-    const lng = user?.locationCoords?.lng;
-    if (Number.isFinite(lat) && Number.isFinite(lng)) return { lat, lng };
-    return null;
-  }, [user]);
+  // Bez fikcyjnej lokalizacji, jeśli GPS odmówi.
+  const profileCoords = userLocation;
 
   const handleMapAreaSearch = useCallback((vp) => {
-    if (!vp?.bbox) return;
+    if (!vp?.bbox || !vp.isUserInteraction) return;
     setMapLoading(true);
     setMapBbox(vp.bbox);
   }, []);
 
-  const geoUsesBbox = (viewMode === "map" || viewMode === "split") && !!mapBbox;
-  const geoUsesRadius = viewMode === "list" || ((viewMode === "map" || viewMode === "split") && !mapBbox);
+  const geoUsesBbox = !!mapBbox;
+  const geoUsesRadius = !mapBbox;
 
-  // Widok listy = promień; widok mapy = bbox (bez mieszania obu naraz).
+  // Tylko jawna zmiana promienia lub lokalizacji przywraca wyszukiwanie w promieniu.
   useEffect(() => {
-    if (viewMode === "list") {
-      setMapBbox(null);
-    }
-  }, [viewMode]);
+    setMapBbox(null);
+  }, [maxDistance, userLocation?.lat, userLocation?.lng]);
 
   // Funkcja do pobierania geolokalizacji użytkownika
   const getUserLocation = useCallback(() => {
@@ -232,15 +216,15 @@ function MarketplaceHome() {
       (position) => {
         const location = {
           lat: position.coords.latitude,
-          lng: position.coords.longitude
+          lng: position.coords.longitude,
+          source: 'gps',
         };
         setUserLocation(location);
         setLocationError(null);
       },
       (error) => {
         setLocationError('Nie udało się pobrać lokalizacji');
-        // Fallback do Warszawy dla testów
-        setUserLocation({ lat: 52.2297, lng: 21.0122 });
+        // Never replace a denied location with a made-up Warsaw position.
       },
       {
         enableHighAccuracy: true,
@@ -252,7 +236,7 @@ function MarketplaceHome() {
 
   // Pobierz geolokalizację przy załadowaniu komponentu
   useEffect(() => {
-    getUserLocation();
+    if (!initialIntent.center && !initialIntent.location?.center && !initialIntent.city) getUserLocation();
   }, [getUserLocation]);
 
   // Funkcja do kalkulacji odległości między dwoma punktami (Haversine formula)
@@ -285,12 +269,43 @@ function MarketplaceHome() {
     }
   }, [searchParams]);
 
+  useEffect(() => {
+    if (route.state?.openAI) setAiConciergeOpen(true);
+  }, [route.key]);
+
+  useEffect(() => {
+    if (!incomingIntent || handledIntent.current === incomingIntent) return;
+    handledIntent.current = incomingIntent;
+    const service = incomingIntent.service || incomingIntent.category;
+    if (service) { setSelectedServiceSlugs([String(service)]); setSelectedServices([String(service)]); setFilters(previous => ({ ...previous, search: '' })); }
+    const point = incomingIntent.location?.center || incomingIntent.center;
+    if (isPolishPoint(point)) { setUserLocation(point); setMapBbox(null); }
+    if (incomingIntent.city) setTownQuery(incomingIntent.city);
+  }, [incomingIntent]);
+
+  useEffect(() => {
+    if (!incomingIntent?.city || incomingIntent.location?.token || incomingIntent.center) return;
+    const controller = new AbortController();
+    postDiscovery('locations', { query: incomingIntent.city }, controller.signal).then(result => {
+      const exact = result.items?.filter(x => x.label.localeCompare(incomingIntent.city, 'pl', { sensitivity: 'base' }) === 0) || [];
+      if (exact.length === 1) { setTownRecord(exact[0]); setUserLocation({ ...exact[0].center, label: exact[0].label }); }
+      else setLocationError('Wybierz konkretną miejscowość w filtrach — nie zakładamy automatycznie lokalizacji.');
+    }).catch(() => { if (!controller.signal.aborted) setLocationError('Wybierz miejscowość w filtrach lub użyj lokalizacji.'); });
+    return () => controller.abort();
+  }, [incomingIntent?.city]);
+
   // Funkcja do aktualizacji filtrów i URL
   const updateFilters = useCallback((newFilters) => {
     setFilters(newFilters);
     
     // Aktualizuj URL
     const newSearchParams = new URLSearchParams(searchParams);
+    const chosenService = newFilters.subcategorySlug || newFilters.categorySlug;
+    if (chosenService) {
+      setSelectedServiceSlugs([String(chosenService)]);
+      setSelectedServices([newFilters.subcategory || newFilters.category || String(chosenService)]);
+      newSearchParams.set('service', String(chosenService));
+    }
     if (newFilters.search) {
       newSearchParams.set('search', newFilters.search);
     } else {
@@ -326,8 +341,6 @@ function MarketplaceHome() {
     }
   }, [user, navigate]);
 
-  // NEW: rozmiar mapy: 'sm' | 'lg' | 'full'
-  const [mapSize, setMapSize] = useState("lg"); // domyślnie większa
   const [isProviderListExpanded, setIsProviderListExpanded] = useState(false);
   const [isMobileViewport, setIsMobileViewport] = useState(false);
   const [isMobileLandscape, setIsMobileLandscape] = useState(false);
@@ -373,15 +386,10 @@ function MarketplaceHome() {
     } catch (_) {}
   }, [isMobileViewport, viewMode]);
 
-  // Obsługa viewMode - synchronizuj z mapSize
+  // Przy zmianie widoku resetujemy tylko rozwinięcie listy, nie zapytanie ani mapę.
   useEffect(() => {
-    if (viewMode === 'list') {
-      setMapSize('sm'); // tylko lista, bez mapy
-    } else if (viewMode === 'map') {
-      setMapSize('full'); // pełna mapa
+    if (viewMode === 'map') {
       setIsProviderListExpanded(false); // Zwiń listę przy zmianie na mapę
-    } else if (viewMode === 'split') {
-      setMapSize('lg'); // podział 50/50
     }
     // Resetuj stan "pokaż więcej" przy zmianie trybu
     setShowAllProviders(false);
@@ -441,9 +449,9 @@ function MarketplaceHome() {
     return () => window.removeEventListener("keydown", onKey);
   }, [mapMobileImmersive]);
 
-  // PRZYKŁADOWA filtracja po stronie frontu (docelowo backend /api/search)
+  // Filtry prezentacji i sortowanie uzupełniają odpowiedź /api/search.
   const list = useMemo(() => {
-    const filtered = providers.filter((p) => {
+    const filtered = providers.map(p => ({ ...p })).filter((p) => {
       // Filtrowanie po wyszukiwanym tekście
       if (filters.search) {
         const searchLower = filters.search.toLowerCase();
@@ -463,7 +471,7 @@ function MarketplaceHome() {
         if (max < lo || min > hi) return false;
       }
       
-      // Promień tylko w widoku listy (mapa używa bbox z API).
+      // Po przesunięciu mapy obowiązuje bbox także w widoku listy.
       if (geoUsesRadius && userLocation && p.lat && p.lng) {
         const distance = calculateDistance(
           userLocation.lat, 
@@ -485,7 +493,7 @@ function MarketplaceHome() {
       }
       
       // Filtry z ResultsToolbar
-      if (verifiedOnly && !p.verified) return false;
+      if (verifiedOnly && !isVerifiedProvider(p)) return false;
       // PRO: sprawdź providerTier (nowy system) lub level (stary system) dla kompatybilności
       if (proOnly && !(p.providerTier === 'pro' || p.level === 'pro')) return false;
       
@@ -520,7 +528,7 @@ function MarketplaceHome() {
       });
       return sorted;
     }
-    return filtered;
+    return [...filtered].sort((a, b) => Number(isPromotedProvider(b)) - Number(isPromotedProvider(a)));
   }, [providers, filters, quick, userLocation, maxDistance, geoUsesRadius, calculateDistance, verifiedOnly, proOnly, selectedServices, selectedServiceSlugs, sortBy]);
 
   // Podłączone do /api/search z filtrami
@@ -534,6 +542,7 @@ function MarketplaceHome() {
     if (filters.budgetMin) qs.set("budgetMin", String(filters.budgetMin));
     if (filters.budgetMax) qs.set("budgetMax", String(filters.budgetMax));
     if (filters.paymentType && filters.paymentType !== 'any') qs.set("paymentType", String(filters.paymentType));
+    if (filters.instantChat) qs.set('instantChat', 'true');
     if (quick) qs.set("quick", String(quick));
     if (verifiedOnly) qs.set("verifiedOnly", String(verifiedOnly));
     if (selectedServiceSlugs.length > 0) qs.set("service", selectedServiceSlugs.join(","));
@@ -582,6 +591,7 @@ function MarketplaceHome() {
           priceFrom: p.priceFrom ?? p.price?.from ?? p.price ?? null,
           priceTo: p.priceTo ?? p.price?.to ?? null,
           level: p.level || p.tier || null,
+          providerTier: p.providerTier || null,
           verified: !!p.verified || !!p.verification?.verified,
           verification: p.verification || null, // Dodaj pełny obiekt verification
           badges: p.badges || [], // Dodaj badges
@@ -594,6 +604,9 @@ function MarketplaceHome() {
           serviceIds: p.serviceIds || p.services || [],
           provider_status: p.provider_status || null,
           promo: p.promo || {},
+          isSponsored: p._sponsored === true,
+          _sponsored: p._sponsored === true,
+          _campaignId: p._campaignId || null,
           headline: p.headline || "",
           bio: p.bio || p.description || "",
           online: p.online ?? false,
@@ -632,13 +645,12 @@ function MarketplaceHome() {
     })();
 
     return () => controller.abort();
-  }, [filters, quick, verifiedOnly, proOnly, selectedServiceSlugs, mapBbox, geoUsesBbox, geoUsesRadius, maxDistance, userLocation, viewMode, trackClientApiError, trackSearch]);
+  }, [filters, quick, verifiedOnly, proOnly, selectedServiceSlugs, mapBbox, geoUsesBbox, geoUsesRadius, maxDistance, userLocation, trackClientApiError, trackSearch]);
 
   // Gdy zmieniają się filtry / wyszukiwanie tekstowe / kategorie – reset bbox,
   // żeby nie zostać uwięzionym w starym obszarze mapy.
-  useEffect(() => {
-    setMapBbox(null);
-  }, [filters.search, selectedServiceSlugs.join(","), verifiedOnly, proOnly, viewMode, maxDistance]);
+  // Filters and view switches keep the same selected area. Only an explicit
+  // radius/location change resets it above; panning never starts a second chat.
 
   const handleSelect = (provider) => {
     navigate(`/provider/${provider.id || provider._id}`);
@@ -667,21 +679,26 @@ function MarketplaceHome() {
   };
 
 
-  const center = [52.2297, 21.0122];
+  const center = userLocation ? [userLocation.lat, userLocation.lng] : [52, 19];
+  const externalSearch = useMarketplaceExternalSearch({ services: selectedServiceSlugs, query: filters.search,
+    center: userLocation, bbox: mapBbox, radiusKm: maxDistance, location: townRecord, city: userLocation?.label || initialIntent.city || '',
+    verifiedOnly, proOnly, filters });
+  const onExternalStatus = useCallback(status => setExternalUi(status), []);
+  const onExternalSelect = useCallback(id => { setSelectedExternalId(id); setIsProviderListExpanded(true); }, []);
+  const externalPoints = useMemo(() => externalSearch.status === 'ready' ? [
+    ...(externalUi?.points || []),
+    ...(externalSearch.data?.businesses || []).filter(b => b.position).map(b => ({ id: `web:${b.sourceId}`, ...b.position })),
+  ].filter(point => pointInSearchArea(point, { bbox: mapBbox, center: userLocation, radiusKm: maxDistance })) : [],
+    [externalUi, externalSearch.status, externalSearch.data, mapBbox, userLocation, maxDistance]);
+  const mapProviders = useMemo(() => list.filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lng)), [list]);
+  useEffect(() => { setSelectedExternalId(null); setExternalUi(null); }, [externalSearch.data?.searchId]);
 
   // map layout helpers
-  const mapHeightClass = viewMode === "list" ? "h-[320px]" : viewMode === "split" ? "h-[520px]" : "h-[100dvh]";
   const mapTopOffsetPx = isMobileLandscape
     ? (activeFilters.length > 0 ? 96 : 84)
     : (activeFilters.length > 0 ? 128 : 112);
   /** Pasek „Dostępni wykonawcy” — tuż pod górną krawędzią mapy (wcześniej ~300px wyglądał jak „na środku”). */
   const mapProviderDockTopPx = mapTopOffsetPx + 56;
-  const gridClass =
-    viewMode === "map"
-      ? "grid-cols-1"
-      : viewMode === "list"
-      ? "grid-cols-1" // tylko lista, bez mapy
-      : "lg:grid-cols-[1.1fr_520px]"; // podział 50/50
   const isCompactMobileSplit = isMobileViewport && viewMode === "split";
   const providersInList =
     viewMode === "list"
@@ -716,13 +733,16 @@ function MarketplaceHome() {
   const clearHomeFilters = useCallback(() => {
     setVerifiedOnly(false);
     setProOnly(false);
-    setMaxDistance(50);
+    setMaxDistance(20);
     setSelectedServices([]);
     setSelectedServiceSlugs([]);
     updateFilters({});
+    const clearedParams = new URLSearchParams(searchParams);
+    clearedParams.delete('service'); clearedParams.delete('search'); clearedParams.delete('q'); clearedParams.delete('query');
+    setSearchParams(clearedParams);
     setActiveFilters([]);
     setClearCategoryTrigger((prev) => prev + 1);
-  }, [updateFilters]);
+  }, [updateFilters, searchParams, setSearchParams]);
 
   const handleMobileCategorySelect = useCallback((sel) => {
     handleCategorySelect(sel);
@@ -783,7 +803,7 @@ function MarketplaceHome() {
         description="Znajdź sprawdzonych wykonawców w swojej okolicy. Hydraulik, elektryk, sprzątanie i inne usługi — porównaj oferty i wybierz najlepszą."
         canonical="/home"
         robots="noindex, follow"
-      />
+      ><meta name="referrer" content="strict-origin-when-cross-origin" /></SEOHead>
       {user?.role === 'client' && viewMode !== 'map' && !isMobileViewport && (
         <div className="max-w-7xl mx-auto px-4 pt-3 md:px-6 md:pt-4">
           <WelcomeCreditBanner variant="compact" />
@@ -796,7 +816,7 @@ function MarketplaceHome() {
           <ResultsToolbar
             searchQuery={filters.search}
             resultsCount={list.length}
-            location="Warszawa"
+            location={userLocation?.label || 'wybranym obszarze'}
             sortBy={sortBy}
             onSortChange={setSortBy}
             verifiedOnly={verifiedOnly}
@@ -853,9 +873,9 @@ function MarketplaceHome() {
                   <span className="shrink-0 font-semibold text-slate-800 tabular-nums">{maxDistance} km</span>
                 </div>
                 <p className="text-xs text-slate-500">
-                  {userLocation
-                    ? "Wykonawcy w promieniu od Twojej lokalizacji."
-                    : "Ustalamy lokalizację — wyniki mogą być przybliżone."}
+                  {mapBbox ? "Wyniki z obszaru mapy. Zmień promień, aby wrócić do wybranej lokalizacji."
+                    : userLocation ? "Wykonawcy w promieniu od wybranej lokalizacji."
+                    : "Ustaw miejscowość w filtrach lub użyj swojej lokalizacji, aby zawęzić wyniki."}
                 </p>
               </div>
             </div>
@@ -903,7 +923,12 @@ function MarketplaceHome() {
         userLocation={userLocation}
         locationError={locationError}
         onRequestLocation={getUserLocation}
-        showDistanceFilter={viewMode === "list"}
+        showDistanceFilter
+        locationPicker={externalSearch.config?.locationsEnabled ? <LocationPicker config={externalSearch.config}
+          city={townQuery} location={townRecord} onChange={(city, location) => {
+            setTownQuery(city); setTownRecord(location);
+            if (location?.center) { setUserLocation({ ...location.center, source: 'selected', label: location.label }); setLocationError(null); }
+          }} /> : null}
         verifiedOnly={verifiedOnly}
         proOnly={proOnly}
         onVerifiedOnlyChange={setVerifiedOnly}
@@ -916,473 +941,35 @@ function MarketplaceHome() {
 
       {/* Usunięto sekcję rekomendacji pod aktywnymi filtrami */}
 
-      {/* Przycisk rozwiń/zwijaj listę wykonawców - zawsze widoczny w tym samym miejscu */}
-      {viewMode === "map" && !showAdvancedFilters && (!isMobileViewport || !isProviderListExpanded) && (
-        <button
-          onClick={() => setIsProviderListExpanded(!isProviderListExpanded)}
-          className={`fixed z-40 flex items-center justify-between border border-slate-200 bg-white shadow-sm transition-colors hover:bg-slate-50 ${
-            isMobileViewport
-              ? `left-3 rounded-full ${isProviderListExpanded ? "px-3 py-2 gap-2" : "w-11 h-11 p-0 justify-center"} ${
-                  isMobileLandscape && viewMode === "map"
-                    ? "top-[max(5.25rem,calc(env(safe-area-inset-top,0px)+4.25rem))]"
-                    : user
-                      ? "qs-fixed-above-mobile-tab-lg"
-                      : "qs-fixed-guest-near-bottom"
-                }`
-              : "right-4 w-80 rounded-lg px-4 py-3"
-          }`}
-          style={!isMobileViewport ? { top: `${mapProviderDockTopPx}px` } : undefined}
-        >
-          {isMobileViewport ? (
-            <>
-              <div className="relative">
-                <Users className="w-5 h-5 text-slate-700" />
-                {!isProviderListExpanded && (
-                  <span className="absolute -right-2 -top-2 min-w-[18px] h-[18px] px-1 rounded-full bg-indigo-600 text-white text-[10px] leading-[18px] text-center">
-                    {list.length}
-                  </span>
-                )}
-              </div>
-              {isProviderListExpanded && (
-                <h3 className="font-medium text-slate-800 text-sm">Wykonawcy ({list.length})</h3>
-              )}
-            </>
-          ) : (
-            <h3 className="font-medium text-slate-800 text-sm">Dostępni wykonawcy ({list.length})</h3>
-          )}
-          <svg 
-            className={`w-4 h-4 text-slate-600 transition-transform ${isProviderListExpanded ? 'rotate-180' : ''}`}
-            fill="none" 
-            stroke="currentColor" 
-            viewBox="0 0 24 24"
-          >
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 15l7-7 7 7" />
-          </svg>
-        </button>
-      )}
-
-      {/* Lista + Mapa */}
-      {viewMode === "map" ? (
-        <>
-        {/* Tryb mapy: jedna skorupa (navbar → dół / tab bar) — toolbar nad mapą, bez skakania i bez szczelin 100dvh */}
-        <div className="qs-home-map-shell">
-          {isMobileViewport ? mobileSearchToolbar : (
-            <div className="qs-home-map-shell-interactive shrink-0 overflow-visible border-b border-slate-200/35 bg-white/78 backdrop-blur-md">
-              <div className="mx-auto min-w-0 max-w-6xl px-3 py-2.5 sm:px-4 sm:py-3">
-                <ResultsToolbar
-                  searchQuery={filters.search}
-                  resultsCount={list.length}
-                  location="Warszawa"
-                  sortBy={sortBy}
-                  onSortChange={setSortBy}
-                  verifiedOnly={verifiedOnly}
-                  onVerifiedOnlyChange={setVerifiedOnly}
-                  proOnly={proOnly}
-                  onProOnlyChange={setProOnly}
-                  viewMode={viewMode}
-                  onViewModeChange={setViewMode}
-                  categorySelector={
-                    <ServiceCategoryDropdown
-                      className="w-full sm:w-64"
-                      placeholder="Kategoria"
-                      clearTrigger={clearCategoryTrigger}
-                      onCategorySelect={handleCategorySelect}
-                    />
-                  }
-                  showLeftInfo={false}
-                  hasActiveFilters={activeFilters.length > 0}
-                  onClearFilters={() => {
-                    setVerifiedOnly(false);
-                    setProOnly(false);
-                    setMaxDistance(50);
-                    setSelectedServices([]);
-                    setSelectedServiceSlugs([]);
-                    updateFilters({});
-                    setActiveFilters([]);
-                    setClearCategoryTrigger((prev) => prev + 1);
-                  }}
-                  rightExtra={
-                    <button
-                      type="button"
-                      onClick={() => setShowAdvancedFilters(true)}
-                      className="whitespace-nowrap rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium transition-colors hover:bg-slate-50 sm:px-3 sm:py-2 sm:text-sm"
-                    >
-                      <span className="sm:hidden">Filtry</span>
-                      <span className="hidden sm:inline">Wszystkie filtry</span>
-                    </button>
-                  }
-                  hideViewSwitcher
-                />
-              </div>
-            </div>
-          )}
-          <div className="qs-home-map-shell-interactive relative z-0 min-h-0 flex-1 overflow-hidden bg-slate-100">
-            <div className="absolute inset-0">
-              <MapViewEnhanced
-                providers={list.map((p) => ({
-                  ...p,
-                  lat: p.lat || p.location?.lat,
-                  lng: p.lng || p.location?.lng,
-                }))}
-                center={center}
-                height="h-full"
-                onFullscreenToggle={setMapSize}
-                onSelect={(p) => {
-                  trackProviderView(p.id);
-                  handleSelect(p);
-                }}
-                onQuickView={handleQuickView}
-                onCompare={(p) => {
-                  toggleCompare(p);
-                }}
-                profileCoords={profileCoords}
-                onViewportSearch={handleMapAreaSearch}
-                mapLoading={mapLoading}
-                showImmersiveControl={isMobileViewport && !showAdvancedFilters}
-                mapImmersive={mapMobileImmersive}
-                onToggleMapImmersive={() => setMapMobileImmersive((v) => !v)}
-              />
-            </div>
-          </div>
-        </div>
-        {!isMobileViewport && (
-        <div
-          className="pointer-events-auto flex fixed right-3 z-[100] items-center gap-1 bg-white/90 backdrop-blur-sm rounded-lg shadow-md border border-slate-200/80 p-1.5"
-          style={{ top: mapTopOffsetPx + 8 }}
-          role="toolbar"
-          aria-label="Przełącz widok"
-        >
-          <button
-            type="button"
-            onClick={() => setViewMode("list")}
-            aria-label="Pokaż listę wykonawców"
-            aria-pressed={viewMode === "list"}
-            className={`px-2 py-1 text-xs rounded transition-colors ${viewMode === "list" ? "bg-indigo-600 text-white shadow-sm" : "text-gray-600 hover:text-gray-900"}`}
-            title="Lista"
-          ><List className="w-4 h-4" aria-hidden /></button>
-          <button
-            type="button"
-            onClick={() => setViewMode("map")}
-            aria-label="Pokaż mapę wykonawców"
-            aria-pressed={viewMode === "map"}
-            className={`px-2 py-1 text-xs rounded transition-colors ${viewMode === "map" ? "bg-indigo-600 text-white shadow-sm" : "text-gray-600 hover:text-gray-900"}`}
-            title="Mapa"
-          ><Map className="w-4 h-4" aria-hidden /></button>
-          <button
-            type="button"
-            onClick={() => setViewMode("split")}
-            aria-label="Pokaż listę i mapę"
-            aria-pressed={viewMode === "split"}
-            className={`px-2 py-1 text-xs rounded transition-colors ${viewMode === "split" ? "bg-indigo-600 text-white shadow-sm" : "text-gray-600 hover:text-gray-900"}`}
-            title="Podział"
-          ><LayoutGrid className="w-4 h-4" aria-hidden /></button>
-        </div>
-        )}
-        </>
-      ) : (
-        <>
-          {isMobileViewport && (
-            <div className="sticky top-[var(--app-nav-sticky-offset)] z-[42] overflow-visible">
-              {mobileSearchToolbar}
-            </div>
-          )}
-          {/* Przełącznik widoku – w widoku lista nad listą, w prawym rogu (desktop) */}
-          {viewMode === "list" && !isMobileViewport && (
-            <div className="max-w-6xl mx-auto px-4 pt-8 pb-2 flex justify-end">
-              <div className="flex items-center gap-1 p-2 bg-slate-50 rounded-lg w-fit">
-                <span className="text-xs text-slate-500 mr-1">Widok:</span>
-                <button
-                  type="button"
-                  onClick={() => setViewMode("list")}
-                  aria-label="Pokaż listę wykonawców"
-                  aria-pressed={viewMode === "list"}
-                  className={`px-2 py-1 text-xs rounded transition-colors ${
-                    viewMode === "list" ? "bg-indigo-600 text-white shadow-sm" : "text-gray-600 hover:text-gray-900"
-                  }`}
-                  title="Lista"
-                >
-                  <List className="w-4 h-4" aria-hidden />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode("map")}
-                  aria-label="Pokaż mapę wykonawców"
-                  aria-pressed={viewMode === "map"}
-                  className={`px-2 py-1 text-xs rounded transition-colors ${
-                    viewMode === "map" ? "bg-indigo-600 text-white shadow-sm" : "text-gray-600 hover:text-gray-900"
-                  }`}
-                  title="Mapa"
-                >
-                  <Map className="w-4 h-4" aria-hidden />
-                </button>
-                {!isMobileViewport && (
-                  <button
-                    type="button"
-                    onClick={() => setViewMode("split")}
-                    aria-label="Pokaż listę i mapę"
-                    aria-pressed={viewMode === "split"}
-                    className={`px-2 py-1 text-xs rounded transition-colors ${
-                      viewMode === "split" ? "bg-indigo-600 text-white shadow-sm" : "text-gray-600 hover:text-gray-900"
-                    }`}
-                    title="Podział"
-                  >
-                    <LayoutGrid className="w-4 h-4" aria-hidden />
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-          <div className={`max-w-6xl mx-auto px-4 grid ${gridClass} gap-6 ${isMobileViewport ? "mt-2 pb-24" : "mt-4"}`}>
-          {/* Lista */}
-          {viewMode !== "map" && (
-            <div className={`space-y-3 ${isCompactMobileSplit ? "order-2" : ""}`}>
-              {isCompactMobileSplit && (
-                <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600">
-                  Podgląd wykonawców. Pełną listę zobaczysz w widoku listy.
-                </div>
-              )}
-              {providersInList.map((p) => (
-                <ProviderCard
-                  key={p.id}
-                  data={p}
-                  onSelect={() => {
-                    trackProviderView(p.id);
-                    handleSelect(p);
-                  }}
-                  onQuote={handleQuote}
-                  onCompare={() => {
-                    toggleCompare(p);
-                  }}
-                  isCompared={!!compare.items.find(c => c.id === p.id)}
-                />
-              ))}
-              {!list.length && (
-                <NoProviderLeadCard
-                  service={filters.search || selectedServiceSlugs[0] || ""}
-                  source="search_no_results"
-                  onClearFilters={clearHomeFilters}
-                />
-              )}
-              {/* Przycisk "Pokaż więcej" w trybie lista */}
-              {viewMode === "list" && list.length > 20 && (
-                <div className="flex justify-center pt-4">
-                  <button
-                    onClick={() => setShowAllProviders(!showAllProviders)}
-                    className="btn-quicksy-primary px-6 py-3"
-                  >
-                    {showAllProviders ? "Pokaż mniej" : `Pokaż więcej (${list.length - 20} więcej)`}
-                  </button>
-                </div>
-              )}
-              {isCompactMobileSplit && list.length > 3 && (
-                <div className="flex justify-center pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setViewMode("list")}
-                    aria-label="Pokaż listę wykonawców"
-                    aria-pressed={viewMode === "list"}
-                    className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-                  >
-                    Pokaż pełną listę ({list.length})
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Mapa – w split z przyciskami widoku w prawym górnym rogu na mapie */}
-          {viewMode !== "list" && (
-            <div className={`relative z-0 isolate ${viewMode !== "map" ? "lg:sticky lg:top-[92px] h-max" : ""} ${isCompactMobileSplit ? "order-1" : ""}`}>
-              {viewMode === "split" && !isMobileViewport && (
-                <div className="absolute top-2 right-2 z-20 flex items-center gap-1 bg-white/40 backdrop-blur-sm rounded-lg shadow border border-slate-200/60 p-1.5">
-                  <button
-                    onClick={() => setViewMode("list")}
-                    className={`px-2 py-1 text-xs rounded transition-colors ${viewMode === "list" ? "bg-indigo-600 text-white shadow-sm" : "text-gray-600 hover:text-gray-900"}`}
-                    title="Lista"
-                  ><List className="w-4 h-4" aria-hidden /></button>
-                  <button
-                    type="button"
-                    onClick={() => setViewMode("map")}
-                    aria-label="Pokaż mapę wykonawców"
-                    aria-pressed={viewMode === "map"}
-                    className={`px-2 py-1 text-xs rounded transition-colors ${viewMode === "map" ? "bg-indigo-600 text-white shadow-sm" : "text-gray-600 hover:text-gray-900"}`}
-                    title="Mapa"
-                  ><Map className="w-4 h-4" aria-hidden /></button>
-                  <button
-                    type="button"
-                    onClick={() => setViewMode("split")}
-                    aria-label="Pokaż listę i mapę"
-                    aria-pressed={viewMode === "split"}
-                    className={`px-2 py-1 text-xs rounded transition-colors ${viewMode === "split" ? "bg-indigo-600 text-white shadow-sm" : "text-gray-600 hover:text-gray-900"}`}
-                    title="Podział"
-                  ><LayoutGrid className="w-4 h-4" aria-hidden /></button>
-                </div>
-              )}
-              <MapViewEnhanced
-                providers={list.map(p => ({ 
-                  ...p, 
-                  lat: p.lat || p.location?.lat, 
-                  lng: p.lng || p.location?.lng 
-                }))}
-                center={center}
-                height={isCompactMobileSplit ? "h-[44vh]" : mapHeightClass}
-                onFullscreenToggle={setMapSize}
-                onSelect={(p) => {
-                  trackProviderView(p.id);
-                  handleSelect(p);
-                }}
-                onQuickView={handleQuickView}
-                onCompare={(p) => {
-                  toggleCompare(p);
-                }}
-                profileCoords={profileCoords}
-                onViewportSearch={handleMapAreaSearch}
-                mapLoading={mapLoading}
-              />
-            </div>
-          )}
-          </div>
-        </>
-      )}
-
-      {/* Panel boczny z listą w trybie pełnoekranowym (zwijany) */}
-      {viewMode === "map" && !showAdvancedFilters && (
-        <div
-          className={`fixed z-40 overflow-hidden border border-slate-200 bg-white shadow-xl transition-all duration-300 ${
-            isMobileViewport
-              ? `left-0 right-0 qs-home-map-sheet rounded-t-2xl ${isProviderListExpanded ? "max-h-[50vh]" : "max-h-0 border-0"}`
-              : `${isProviderListExpanded ? "bottom-4 w-80 rounded-2xl" : "hidden"} right-4`
-          }`}
-          style={
-            !isMobileViewport && isProviderListExpanded
-              ? { top: `${mapProviderDockTopPx}px` }
-              : undefined
-          }
-        >
-          {/* Lista providerów - widoczna tylko gdy rozwinięta */}
-          {isProviderListExpanded && (
-            <div
-              className="overflow-y-auto p-4 space-y-3"
-              style={
-                isMobileViewport
-                  ? { maxHeight: "58vh" }
-                  : { maxHeight: `calc(100dvh - ${mapProviderDockTopPx + 24}px)` }
-              }
-            >
-            {isMobileViewport && (
-              <div className="sticky top-0 z-10 -mx-4 -mt-4 mb-3 border-b border-slate-200 bg-white px-4 py-3">
-                <button
-                  onClick={() => setIsProviderListExpanded(false)}
-                  className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm font-medium text-slate-700"
-                >
-                  Zwiń listę wykonawców
-                </button>
-              </div>
-            )}
-            {list.map((p) => (
-              <div key={p.id} className="rounded-xl border border-slate-200 overflow-hidden bg-white hover:shadow-md transition-shadow">
-                {/* Kompaktowa karta z gradientowym headerem */}
-                <div className={`p-2.5 flex items-center gap-2 ${
-                  p.level === "pro" 
-                    ? 'bg-gradient-to-r from-orange-500 to-amber-600' 
-                    : (p.verified || p.verification?.verified || (Array.isArray(p.badges) && p.badges.includes("verified")))
-                      ? 'bg-gradient-to-r from-emerald-500 to-teal-600'
-                      : 'bg-gradient-to-r from-indigo-600 to-indigo-700'
-                }`}>
-                  <ProviderAvatar
-                    name={p.name}
-                    photoUrl={p.avatarUrl || p.avatar}
-                    className="w-8 h-8 rounded-full object-cover border-2 border-white shadow-sm"
-                    fallbackTextClassName="text-[10px]"
-                  />
-                  <div className="flex-1 min-w-0">
-                    <div className="font-semibold text-xs text-white truncate">{p.name}</div>
-                    <div className="text-[10px] text-white/90 truncate">{p.service || 'Usługodawca'}</div>
-                  </div>
-                  {(p.verified || p.verification?.verified || (Array.isArray(p.badges) && p.badges.includes("verified"))) && (
-                    <div className="bg-white rounded-full p-0.5 shadow-sm">
-                      <span className="text-emerald-600 text-[10px] font-bold">✓</span>
-                    </div>
-                  )}
-                  {(p.providerTier === 'pro' || p.level === 'pro' || p.badges?.pro) && (
-                    <div className="bg-white rounded-full px-1 py-0.5 shadow-sm">
-                      <span className="text-orange-600 text-[9px] font-bold">TOP</span>
-                    </div>
-                  )}
-                </div>
-                
-                {/* Treść */}
-                <div className="p-2.5 space-y-1.5">
-                  {/* Ocena i odległość */}
-                  <div className="flex items-center gap-2 text-xs text-slate-600">
-                    <span className="flex items-center gap-0.5">
-                      <Star className="w-3 h-3 text-yellow-400 fill-yellow-400" />
-                      <span className="font-medium">{(p.rating || p.averageRating || 0).toFixed(1)}</span>
-                    </span>
-                    {p.distanceKm !== undefined && (
-                      <span className="flex items-center gap-0.5">
-                        <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden />
-                        <span>{p.distanceKm.toFixed(1)} km</span>
-                      </span>
-                    )}
-                    {(p.priceFrom || p.priceTo) && (
-                      <span className="flex items-center gap-0.5">
-                        <Wallet className="w-3.5 h-3.5 shrink-0" aria-hidden />
-                        <span>{p.priceFrom || '?'}–{p.priceTo || '?'} zł</span>
-                      </span>
-                    )}
-                  </div>
-                  
-                  {/* Status dostępności */}
-                  <div
-                    className={`text-[10px] flex items-center gap-1 ${
-                      p.provider_status?.isOnline === true
-                        ? "text-emerald-600"
-                        : "text-slate-500"
-                    }`}
-                  >
-                    <span
-                      className={`inline-block h-2 w-2 rounded-full ${
-                        p.provider_status?.isOnline === true ? "bg-emerald-500" : "bg-slate-400"
-                      }`}
-                      aria-hidden
-                    />
-                    <span>
-                      {p.provider_status?.isOnline === true
-                        ? "Dostępny"
-                        : "Offline"}
-                    </span>
-                  </div>
-                  
-                  {/* Przyciski */}
-                  <div className="flex gap-1.5 pt-1">
-                    <button
-                      onClick={() => handleSelect(p)}
-                      className="flex-1 px-2 py-1 text-xs rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 transition-colors font-medium"
-                    >
-                      Wybierz
-                    </button>
-                    <button
-                      onClick={() => handleQuote(p)}
-                      className="px-2 py-1 text-xs rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition-colors"
-                    >
-                      Wycenę
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ))}
-            {!list.length && (
-              <NoProviderLeadCard
-                service={filters.search || selectedServiceSlugs[0] || ""}
-                source="search_no_results"
-                onClearFilters={clearHomeFilters}
-              />
-            )}
-            </div>
-          )}
-        </div>
-      )}
+      <MarketplaceResultsLayout
+        viewMode={viewMode} onViewChange={setViewMode} mobile={isMobileViewport}
+        expanded={isProviderListExpanded} onExpandedChange={setIsProviderListExpanded}
+        hidePanel={showAdvancedFilters} dockTop={mapProviderDockTopPx}
+        providers={list} visibleProviders={providersInList} externalSearch={externalSearch} externalCount={externalUi?.count || 0}
+        selectedExternalId={selectedExternalId} onExternalSelect={onExternalSelect} onExternalStatus={onExternalStatus}
+        onSelect={p => { trackProviderView(p.id); handleSelect(p); }} onQuote={handleQuote}
+        onCompare={toggleCompare} comparedIds={compare.items.map(p => p.id)}
+        service={filters.search || selectedServiceSlugs[0] || ''} onClear={clearHomeFilters}
+        showAll={showAllProviders} onShowAll={() => setShowAllProviders(true)}
+        toolbar={isMobileViewport ? mobileSearchToolbar : <div className="mx-auto max-w-6xl px-3 py-2">
+          <ResultsToolbar
+            searchQuery={filters.search} resultsCount={list.length} location={townQuery || 'wybranym obszarze'}
+            sortBy={sortBy} onSortChange={setSortBy} verifiedOnly={verifiedOnly} onVerifiedOnlyChange={setVerifiedOnly}
+            proOnly={proOnly} onProOnlyChange={setProOnly} viewMode={viewMode} onViewModeChange={setViewMode}
+            showLeftInfo={false} hideViewSwitcher hasActiveFilters={activeFilters.length > 0} onClearFilters={clearHomeFilters}
+            categorySelector={<ServiceCategoryDropdown className="w-full sm:w-64" placeholder="Kategoria" clearTrigger={clearCategoryTrigger} onCategorySelect={handleCategorySelect} />}
+            rightExtra={<button type="button" className="min-h-[44px] rounded-lg border px-3 text-sm" onClick={() => setShowAdvancedFilters(true)}>Wszystkie filtry</button>}
+          />
+        </div>}
+        map={<MapViewEnhanced providers={mapProviders} center={center} zoom={userLocation ? 11 : 6}
+          height="h-full" searchCenter={userLocation} autoLocate={false} onRequestLocation={getUserLocation}
+          onSelect={p => { trackProviderView(p.id); handleSelect(p); }} onQuickView={handleQuickView}
+          onCompare={toggleCompare} profileCoords={profileCoords}
+          onViewportSearch={handleMapAreaSearch} autoViewportSearch mapLoading={mapLoading}
+          externalPoints={externalPoints} selectedExternalId={selectedExternalId} onExternalSelect={onExternalSelect}
+          showImmersiveControl={isMobileViewport && !showAdvancedFilters} mapImmersive={mapMobileImmersive}
+          onToggleMapImmersive={() => setMapMobileImmersive(v => !v)} />}
+      />
 
 
       {/* Sekcje poniżej wyników: Top usługodawcy + MiniFAQ - ukryj w trybie mapy */}
@@ -1391,7 +978,7 @@ function MarketplaceHome() {
           <div className="max-w-6xl mx-auto px-4 mt-12 space-y-12">
             <TopProviders
               service={filters.search}
-              city={userLocation ? "Warszawa" : ""}
+              city={userLocation?.label || ''}
             />
             <MiniFAQ />
           </div>

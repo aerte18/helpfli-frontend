@@ -14,6 +14,7 @@ import {
   UserLocationLayer,
 } from "./MapUserLocation";
 import useMapUserLocation from "../hooks/useMapUserLocation";
+import { isVerifiedProvider } from '../utils/marketplaceSearch';
 
 const isActive = (d) => d && new Date(d) > new Date();
 const baseIcon = (size = 25) =>
@@ -37,7 +38,7 @@ function iconForProvider(p) {
 }
 
 function providerIcon(p) {
-  const verified = p.verification?.status === "verified" || (Array.isArray(p.badges) && p.badges.includes("verified"));
+  const verified = isVerifiedProvider(p);
   const isPro = p.level === "pro";
   const isBoosted = isActive(p?.promo?.topBadgeUntil) || isActive(p?.promo?.aiTopTagUntil) || isActive(p?.promo?.pinBoostUntil) || isActive(p?.promo?.highlightUntil);
 
@@ -189,9 +190,27 @@ function FitDiscoveryResults({ providers, externalPoints }) {
 }
 const externalIcon = L.divIcon({
   className: 'external-provider-pin',
-  html: '<span style="display:grid;place-items:center;width:34px;height:34px;border:3px solid white;border-radius:50%;background:#c2410c;color:white;font-weight:700;box-shadow:0 2px 6px #0005">Z</span>',
+  html: '<span style="display:grid;place-items:center;width:34px;height:34px;border:3px solid white;border-radius:50%;background:#64748b;color:white;font-weight:700;box-shadow:0 2px 6px #0005">Z</span>',
   iconSize: [34, 34], iconAnchor: [17, 17],
 });
+
+function SearchCenterAndSize({ center }) {
+  const map = useMap();
+  useEffect(() => {
+    if (Number.isFinite(center?.lat) && Number.isFinite(center?.lng)) map.setView([center.lat, center.lng], 11, { animate: false });
+  }, [map, center?.lat, center?.lng]);
+  useEffect(() => {
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(entries => {
+      // Preserve the geographic center when revealing a map mounted in a hidden list view.
+      // This is a programmatic size correction, not a new user search.
+      if (entries.some(e => e.contentRect.width > 0 && e.contentRect.height > 0)) map.invalidateSize({ pan: true, animate: false, debounceMoveend: true });
+    });
+    observer.observe(map.getContainer());
+    return () => observer.disconnect();
+  }, [map]);
+  return null;
+}
 
 export default function MapViewEnhanced({
   providers = [],
@@ -208,6 +227,9 @@ export default function MapViewEnhanced({
   recordMetrics = true,
   fitResults = false,
   autoLocate = true,
+  searchCenter = null,
+  onRequestLocation,
+  autoViewportSearch = false,
   // Nowe (opcjonalne) propsy do obsługi „Szukaj w tym obszarze" i kropki użytkownika.
   profileCoords = null,
   onViewportSearch,
@@ -239,7 +261,8 @@ export default function MapViewEnhanced({
     setPendingViewport(vp);
     // Pierwszy viewport po inicjalizacji to baseline – nie pokazuj wtedy przycisku.
     setLastFetchedViewport((prev) => prev || vp);
-  }, []);
+    if (autoViewportSearch && vp.isUserInteraction) onViewportSearch?.(vp);
+  }, [autoViewportSearch, onViewportSearch]);
 
   const showSearchHereBtn = useMemo(() => {
     if (!onViewportSearch) return false;
@@ -302,6 +325,7 @@ export default function MapViewEnhanced({
           attribution='&copy; OpenStreetMap'
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
+        <SearchCenterAndSize center={searchCenter} />
         <ExternalFocus points={externalPoints} selectedId={selectedExternalId} />
         {fitResults && <FitDiscoveryResults providers={providers} externalPoints={externalPoints} />}
         {externalPoints.filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lng)).map((point, index) => (
@@ -314,11 +338,11 @@ export default function MapViewEnhanced({
         ))}
 
         {/* Niebieska kropka „ja" + przycisk centrowania */}
-        <UserLocationLayer userLocation={userLocation} />
-        <MapInitialRecenter userLocation={userLocation} />
+        <UserLocationLayer userLocation={searchCenter || userLocation} />
+        {!searchCenter && <MapInitialRecenter userLocation={userLocation} />}
         <MapFloatingControls
-          userLocation={userLocation}
-          onRequestLocation={requestLocation}
+          userLocation={searchCenter || userLocation}
+          onRequestLocation={onRequestLocation || requestLocation}
           showImmersive={showImmersiveControl}
           immersive={mapImmersive}
           onToggleImmersive={onToggleMapImmersive}
@@ -330,7 +354,7 @@ export default function MapViewEnhanced({
           <>
             <MapViewportTracker onViewportChange={handleViewportChange} />
             <SearchThisAreaButton
-              visible={showSearchHereBtn}
+              visible={!autoViewportSearch && showSearchHereBtn}
               loading={mapLoading}
               onClick={handleSearchThisArea}
               label="Przeszukaj ten obszar"
@@ -339,7 +363,7 @@ export default function MapViewEnhanced({
         )}
 
         {/* Usunięto MarkerClusterGroup - pinezki widoczne od razu */}
-        {providers.map((p) => {
+        {providers.filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lng)).map((p) => {
           return (
           <Marker key={p.id} position={[p.lat, p.lng]} icon={providerIcon(p)} title={p.name || 'Wykonawca Helpfli'}>
               <Popup className="custom-popup">

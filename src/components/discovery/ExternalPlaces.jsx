@@ -5,6 +5,9 @@ export default function ExternalPlaces({ request, selectedId, onSelect, onStatus
   const host = useRef(null);
   const detailsHost = useRef(null);
   const placeRequest = useRef(null);
+  const detailRequests = useRef(0);
+  const previousPlace = useRef(null);
+  const [detailLimited, setDetailLimited] = useState(false);
   const [status, setStatus] = useState('loading');
   useEffect(() => {
     let active = true;
@@ -46,6 +49,9 @@ export default function ExternalPlaces({ request, selectedId, onSelect, onStatus
 
   useEffect(() => {
     if (!selectedId || !/^[a-zA-Z0-9_-]{1,256}$/.test(selectedId) || !detailsHost.current) return;
+    if (previousPlace.current === selectedId) return;
+    if (detailRequests.current >= 5) { setDetailLimited(true); return; }
+    previousPlace.current = selectedId; detailRequests.current++;
     let active = true;
     loadPlacesUiKit().then(() => {
       if (!active) return;
@@ -66,7 +72,8 @@ export default function ExternalPlaces({ request, selectedId, onSelect, onStatus
     {status === 'loading' && <p role="status">Szukam firm zewnętrznych. Wyniki pojawią się tutaj i na mapie.</p>}
     {status === 'empty' && <p>Źródło nie zwróciło pasujących firm w tym obszarze.</p>}
     {status === 'unavailable' && <p role="status">Firm zewnętrznych nie udało się teraz wczytać. Nie oznacza to braku firm. Pozostałe funkcje Helpfli działają bez tego źródła.</p>}
+    {detailLimited && <p role="status" className="text-sm">Osiągnięto limit podglądów Google w tej sesji. Możesz nadal korzystać z kontaktów widocznych na wizytówkach i profili Helpfli.</p>}
     <div ref={host} className="min-w-0" />
-    <div ref={detailsHost} className="min-w-0" aria-label="Dane wybranej firmy zewnętrznej" />
+    <div hidden={!selectedId} ref={detailsHost} className="min-w-0" aria-label="Dane wybranej firmy zewnętrznej" />
   </div>;
 }

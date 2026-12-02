@@ -15,9 +15,9 @@ test('map preserves source order, deduplicates ids and never grows beyond 5 mark
 });
 test('search sends only its origin to Google so website-restricted API keys work', () => {
   const config = JSON.parse(readFileSync(new URL('../../vercel.json', import.meta.url), 'utf8'));
-  const search = config.headers.find(rule => rule.source === '/find');
+  const search = config.headers.find(rule => rule.source === '/home');
   assert.equal(search.headers.find(header => header.key === 'Referrer-Policy')?.value, 'strict-origin-when-cross-origin');
-  const page = readFileSync(new URL('../../src/pages/Discovery.jsx', import.meta.url), 'utf8');
+  const page = readFileSync(new URL('../../src/pages/Home.jsx', import.meta.url), 'utf8');
   assert.match(page, /name="referrer" content="strict-origin-when-cross-origin"/);
 });
 test('email confirmation and unsubscribe keep token-protecting no-referrer policy', () => {

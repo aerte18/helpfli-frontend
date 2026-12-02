@@ -422,7 +422,7 @@ html.qs-map-route-scroll-lock body {
   body.has-mobile-tab.qs-map-immersive .qs-provider-map-stack {
     bottom: 0 !important;
   }
-  body.qs-map-immersive .qs-home-map-shell > .qs-home-map-shell-interactive:not(:last-child),
+  body.qs-map-immersive .qs-home-map-shell > .qs-home-map-shell-interactive:not([data-marketplace-map]),
   body.qs-map-immersive .qs-provider-map-stack > .qs-home-map-shell-interactive:not(:last-child) {
     display: none !important;
   }
@@ -444,7 +444,7 @@ html.qs-map-route-scroll-lock body {
   background-color: var(--background);
   pointer-events: none;
 }
-.qs-home-map-shell > .qs-home-map-shell-interactive:last-child {
+.qs-home-map-shell > [data-marketplace-map] {
   overflow: hidden;
 }
 @media (max-width: 767px) {

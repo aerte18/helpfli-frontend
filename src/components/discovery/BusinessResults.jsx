@@ -1,5 +1,5 @@
 import { useState } from 'react';
-export default function BusinessResults({ businesses, sources, selectedId, onSelect }) {
+export default function BusinessResults({ businesses, sources, selectedId, onSelect, compact = false }) {
   const [revealed, setRevealed] = useState({});
   if (!businesses.length && !sources?.brave && !sources?.partner) return null;
   const active = ['brave', 'partner'].filter(s => sources?.[s] && sources[s].status !== 'disabled');
@@ -9,7 +9,7 @@ export default function BusinessResults({ businesses, sources, selectedId, onSel
     <p className="text-sm text-slate-600">Dopasowanie dotyczy usługi i miasta, nie oceny jakości. Te wyniki nie są powiązanymi profilami Helpfli — nie potwierdzają weryfikacji ani braku konta firmy.</p>
     {active.some(s => ['unavailable', 'budget_exhausted'].includes(sources[s].status)) && <p role="status" className="text-sm">Część dodatkowych źródeł jest niedostępna lub osiągnęła limit. Nie oznacza to braku firm.</p>}
     {!businesses.length && <p>Aktywne dodatkowe źródła nie dostarczyły teraz pasujących wyników.</p>}
-    <div className="grid gap-4 md:grid-cols-2">{businesses.map(b => <article id={`business-${b.sourceId}`} key={b.sourceId} className={`min-w-0 space-y-3 rounded-xl border bg-white p-4 ${selectedId === b.sourceId ? 'border-orange-500 ring-2 ring-orange-100' : 'border-slate-200'}`}>
+    <div className={`grid gap-4 ${compact ? '' : 'md:grid-cols-2'}`}>{businesses.map(b => <article id={`business-${b.sourceId}`} key={b.sourceId} className={`min-w-0 space-y-3 rounded-xl border bg-white p-4 ${selectedId === b.sourceId ? 'border-orange-500 ring-2 ring-orange-100' : 'border-slate-200'}`}>
       <p className="text-xs font-medium text-orange-800">{b.listingType === 'business' ? 'Wizytówka zewnętrzna' : 'Wynik z internetu — dane firmy do potwierdzenia'}</p>
       <h3 className="break-words text-lg font-semibold">{b.name}</h3>
       {b.address && <p className="text-sm">{b.address}</p>}

@@ -13,7 +13,6 @@ import ConciergeHistoryPanel from "./ConciergeHistoryPanel";
 import { onAI, closeAI } from "../../ai/chat/bus";
 import { companyAiChat } from "../../api/companies";
 import { useTelemetry } from "../../hooks/useTelemetry";
-import { useDiscoveryConfig } from "../../hooks/useDiscoveryConfig";
 import { extractAIReply, sanitizeHistoryContent } from "../../utils/extractAIReply";
 import useUserLocation, { wantsDeviceLocation } from "../../hooks/useUserLocation";
 import {
@@ -214,7 +213,6 @@ export default function UnifiedAIConcierge({
   const [companyResolved, setCompanyResolved] = useState(false);
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { config: discoveryConfig } = useDiscoveryConfig();
   const { trackSearch, trackProviderView, trackProviderContact, trackOrderFormStart } = useTelemetry();
   const messagesEndRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -492,7 +490,7 @@ export default function UnifiedAIConcierge({
         ? budget.max ?? budget.min ?? ""
         : budget ?? "";
     const description = cleanDescriptionText(
-      draft?.providerBrief?.customerSummary || payload.description || input || 'Problem wykryty przez Asystenta AI'
+      draft?.providerBrief?.customerSummary || payload.description || input || [...msgs].reverse().find(m => m.role === 'user')?.text || 'Problem wykryty przez Asystenta AI'
     );
     const payloadAtt = filesToOrderAttachments(
       (payload.attachments || []).map((a) =>
@@ -558,6 +556,7 @@ export default function UnifiedAIConcierge({
   };
 
   const ask = async (overrideText = null) => {
+    if (busy || isInitializing) return;
     const q = typeof overrideText === 'string' ? overrideText.trim() : input.trim();
     if (!q && attachedFiles.length === 0) return;
     
@@ -953,17 +952,17 @@ export default function UnifiedAIConcierge({
   };
 
   const openProviderSearch = () => {
-    if (discoveryConfig?.enabled) {
-      const state = buildCreateOrderState();
-      navigate('/home?view=map&source=discovery', { state: {
-        discoveryAssistant: true,
-        discovery: { description: state.preFilled?.description || input || seedQuery || '', category: '', city: '' },
-      } });
-      if (mode === 'modal' && onClose) onClose();
-      return;
-    }
     const service = analysisResult?.matching?.service || analysisResult?.serviceCandidate?.code || '';
-    navigate('/home?service=' + encodeURIComponent(service));
+    const state = buildCreateOrderState();
+    const params = new URLSearchParams({ view: 'map', source: 'ai' });
+    if (service) params.set('service', service);
+    const center = Number.isFinite(deviceLocation?.lat) && Number.isFinite(deviceLocation?.lng)
+      ? { lat: deviceLocation.lat, lng: deviceLocation.lng } : null;
+    const city = typeof state.preFilled?.location === 'string' ? state.preFilled.location.trim() : '';
+    navigate('/home?' + params, { state: { marketplaceIntent: {
+      service, description: state.preFilled?.description || input || seedQuery || '',
+      ...(city ? { city } : center ? { center } : {}),
+    } } });
     if (mode === 'modal' && onClose) onClose();
   };
 
@@ -1540,6 +1539,10 @@ export default function UnifiedAIConcierge({
             {/* Wyświetlanie wyników analizy */}
             {analysisResult && showBottomPanels && (
               <div className="mt-4 space-y-3">
+                {showProvidersPanel && <div className="rounded-xl border border-indigo-100 bg-indigo-50/60 p-3">
+                  <p className="text-xs text-slate-600">Karty w rozmowie to profile Helpfli. Na dotychczasowej mapie i liście możesz też sprawdzić wyraźnie oznaczone firmy zewnętrzne — kontakt z nimi ustalasz bezpośrednio.</p>
+                  <button type="button" onClick={openProviderSearch} className="mt-2 min-h-[44px] rounded-lg bg-indigo-600 px-3 py-2 text-sm font-semibold text-white">Pokaż mapę i wszystkie źródła</button>
+                </div>}
                 {false && (
                   <div className="rounded-xl border border-indigo-200 bg-white p-4 shadow-sm">
                     <div className="flex items-start justify-between gap-3">
@@ -2163,6 +2166,7 @@ export default function UnifiedAIConcierge({
             </div>
           </label>
           <textarea
+            disabled={isInitializing}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
@@ -2182,7 +2186,7 @@ export default function UnifiedAIConcierge({
           />
           <button
             onClick={ask}
-            disabled={busy || uploading || (!input.trim() && attachedFiles.length === 0)}
+            disabled={isInitializing || busy || uploading || (!input.trim() && attachedFiles.length === 0)}
             className="p-2.5 rounded-full bg-gradient-to-r from-indigo-600 to-purple-600 text-white hover:from-indigo-700 hover:to-purple-700 disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-md hover:shadow-lg flex-shrink-0"
             title="Wyślij"
           >

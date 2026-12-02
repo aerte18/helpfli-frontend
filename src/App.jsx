@@ -5,7 +5,7 @@ import { initOneSignal } from "./onesignal";
 import { hasMarketingConsent } from "./utils/consent";
 
 const LandingStart = lazy(() => import("./pages/LandingStart"));
-const Discovery = lazy(() => import("./pages/Discovery"));
+const Discovery = lazy(() => import("./pages/LegacyDiscoveryRedirect"));
 const DiscoveryEmailAction = lazy(() => import("./pages/DiscoveryEmailAction"));
 
 const Login = lazy(() => import("./pages/Login"));
