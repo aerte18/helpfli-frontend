@@ -36,6 +36,11 @@ export function externalResultsVisible({ enabled, data, resultIdentity, identity
 export function placesRequestKey(request) {
   if (!request) return '';
   const b = request.locationRestriction || {};
+  if (request.kind === 'nearby') return JSON.stringify([
+    `nearby:${[...new Set(request.includedTypes || [])].sort().join(',')}`,
+    b.south, b.west, b.north, b.east, Math.min(20, Math.max(1, request.maxResultCount || 20)),
+    request.center?.lat, request.center?.lng, request.radiusKm,
+  ]);
   return JSON.stringify([request.textQuery, b.south, b.west, b.north, b.east, request.maxResultCount || 5]);
 }
 export function mergePlacesUi(previous, next) {
@@ -50,7 +55,7 @@ export function externalMapNotice(search, ui, pointCount) {
   if (!search.config?.enabled) return '';
   if (search.message && search.status !== 'ready') return search.message;
   const sources = search.data?.sources || {};
-  if (search.status === 'loading') return search.showResults ? 'Odświeżam firmy zewnętrzne. Dotychczasowe wyniki pozostają widoczne.' : 'Szukam firm zewnętrznych dla wybranej usługi i obszaru…';
+  if (search.status === 'loading') return search.showResults ? 'Odświeżam firmy zewnętrzne. Dotychczasowe wyniki pozostają widoczne.' : 'Szukam firm zewnętrznych w wybranym obszarze…';
   if (Object.values(sources).some(s => s?.status === 'budget_exhausted')) return 'Osiągnięto limit zapytań do części źródeł zewnętrznych. To nie oznacza braku firm.';
   if (sources.external?.request && (!ui || ui.status === 'loading')) return ui?.retained ? 'Odświeżam zewnętrzne pinezki. Pokazujemy ostatnio wczytane wyniki.' : 'Wczytuję zewnętrzne pinezki. Mogą pojawić się z opóźnieniem.';
   if (ui?.status === 'unavailable' || Object.values(sources).some(s => s?.status === 'unavailable')) return ui?.retained ? 'Nie udało się odświeżyć źródła. Pokazujemy ostatnio wczytane pinezki.' : 'Nie udało się wczytać części źródeł zewnętrznych. To nie oznacza braku firm.';

@@ -1,11 +1,19 @@
-export default function MarketplaceAreaPrompt({ mode, radiusKm, busy, onApply, floating = false }) {
+import { useId } from 'react';
+import { Search, LoaderCircle } from 'lucide-react';
+
+export default function MarketplaceAreaPrompt({ mode, radiusKm, busy, onApply, floating = false, belowControls = false }) {
+  const statusId = useId();
+  const label = mode === 'map' ? 'Wyszukaj w wyznaczonym obszarze' : `Wyszukaj w promieniu ${radiusKm} km`;
   return <div data-map-area-action className={floating
-    ? 'qs-home-map-shell-interactive fixed left-1/2 z-[46] w-[min(28rem,calc(100vw_-_1.5rem))] -translate-x-1/2 qs-fixed-guest-near-bottom rounded-xl border border-indigo-100 bg-white p-3 shadow-xl'
-    : 'flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-100 bg-white p-3'}>
-    <p role="status" className="text-xs text-slate-600">{mode === 'map' ? 'Zmieniono obszar mapy. Wyniki nadal dotyczą poprzedniego wyszukiwania.'
+    ? `qs-home-map-shell-interactive absolute left-1/2 ${belowControls ? 'top-16' : 'top-3'} z-[402] max-w-[calc(100%_-_8rem)] -translate-x-1/2`
+    : 'inline-flex max-w-full'}>
+    <p id={statusId} role="status" className="sr-only">{mode === 'map' ? 'Zmieniono obszar mapy. Wyniki nadal dotyczą poprzedniego wyszukiwania.'
       : `Wybrano promień ${radiusKm} km. Wyniki nie zostały jeszcze odświeżone.`}</p>
-    <button type="button" disabled={busy} onClick={onApply} className="min-h-[44px] rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white disabled:cursor-wait disabled:opacity-60">
-      {busy ? 'Trwa wyszukiwanie…' : mode === 'map' ? 'Wyszukaj w wyznaczonym obszarze' : `Wyszukaj w promieniu ${radiusKm} km`}
+    <button type="button" disabled={busy} onClick={onApply} aria-label={busy ? 'Trwa wyszukiwanie…' : label} aria-describedby={statusId}
+      className="inline-flex min-h-[44px] max-w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-slate-200 bg-white/95 px-3 py-2 text-xs font-medium text-slate-700 shadow-md transition hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 disabled:cursor-wait disabled:text-slate-400 sm:gap-2 sm:px-4 sm:text-sm">
+      {busy ? <LoaderCircle className="h-3.5 w-3.5 shrink-0 animate-spin text-indigo-600" aria-hidden /> : <Search className="h-3.5 w-3.5 shrink-0 text-indigo-600" aria-hidden />}
+      <span className="sm:hidden">{busy ? 'Szukam…' : mode === 'map' ? 'Szukaj tutaj' : `${radiusKm} km — szukaj`}</span>
+      <span className="hidden sm:inline">{busy ? 'Trwa wyszukiwanie…' : mode === 'map' ? 'Szukaj w tym obszarze' : `Szukaj w promieniu ${radiusKm} km`}</span>
     </button>
   </div>;
 }

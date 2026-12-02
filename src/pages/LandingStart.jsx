@@ -10,8 +10,10 @@ import { useAuth } from "../context/AuthContext";
 import { EVENT_TYPES, useTelemetry } from "../hooks/useTelemetry";
 import { loadOrderDraft } from "../utils/orderDraft";
 import { openHowItWorksModal } from "../utils/openHowItWorksModal";
+import { useBreakpointMd } from "../hooks/useBreakpointMd";
 const UnifiedAIConcierge = lazy(() => import("../components/ai/UnifiedAIConcierge"));
 const Footer = lazy(() => import("../components/Footer"));
+const LandingStartDesktop = lazy(() => import("./LandingStartDesktop"));
 
 const POPULAR = [
   { key: "hydraulika", label: "Hydraulik", icon: CATEGORY_ICONS.hydraulika, serviceSlug: "hydraulika" },
@@ -54,6 +56,7 @@ export default function LandingStart() {
   const nav = useNavigate();
   const location = useLocation();
   const { user } = useAuth();
+  const desktop = useBreakpointMd();
   const { track } = useTelemetry();
   const [audience, setAudience] = useState(user?.role === "provider" ? "provider" : "client");
   const [aiOpen, setAiOpen] = useState(false);
@@ -89,17 +92,23 @@ export default function LandingStart() {
     }
     setAiMounted(true); setAiOpen(true);
   };
-  const createOrder = () => {
-    track(EVENT_TYPES.QUOTE_REQUEST, { source: "landing_hero" });
-    track(EVENT_TYPES.ORDER_CTA_CLICK, { source: "landing_hero" });
-    nav("/create-order?source=landing_hero");
+  const createOrder = (source = "landing_hero") => {
+    track(EVENT_TYPES.QUOTE_REQUEST, { source });
+    track(EVENT_TYPES.ORDER_CTA_CLICK, { source });
+    nav(`/create-order?source=${encodeURIComponent(source)}`);
   };
   const openMap = () => {
     track(EVENT_TYPES.MAP_OPEN, { source: "landing_map" });
     nav("/home?view=map&source=landing_map");
   };
+  const pickService = item => {
+    const slug = item?.slug || item?.parentSlug || item?.label;
+    if (!slug) return;
+    track(EVENT_TYPES.CATEGORY_SELECTED, { source: 'landing_popular', service: slug });
+    nav(`/home?${desktop ? '' : 'view=map&'}service=${encodeURIComponent(slug)}`);
+  };
 
-  return <div className="min-h-screen bg-slate-50/50" data-testid="simple-landing">
+  return <div className="min-h-screen bg-slate-50/50" data-testid={desktop ? 'responsive-landing' : 'simple-landing'} data-landing-layout={desktop ? 'desktop' : 'mobile'}>
     <Helmet>
       <title>Fachowcy i usługi lokalne w Twojej okolicy | Helpfli</title>
       <meta name="description" content="Znajdź lokalnego fachowca. Dodaj zlecenie bezpłatnie, skorzystaj z AI lub sprawdź wykonawców na mapie Helpfli." />
@@ -122,6 +131,11 @@ export default function LandingStart() {
       ] })}</script>
     </Helmet>
 
+    {desktop ? <Suspense fallback={<div role="status" className="min-h-[400px] p-8 text-center text-sm text-slate-500">Wczytuję stronę…</div>}>
+      <LandingStartDesktop user={user} audience={audience} providerMode={providerMode} onAudienceChange={setAudience}
+        onCreateOrder={createOrder} onOpenAi={openAi} onOpenMap={openMap} onProviderDestination={providerDestination}
+        onServicePick={pickService} hasSavedDraft={hasSavedDraft} faqs={faqs} />
+    </Suspense> : <>
     <div className="mx-auto max-w-3xl px-4 pb-10 pt-5 sm:px-6 sm:pb-14 sm:pt-8">
       {hasSavedDraft && !providerMode && <aside className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-100 bg-indigo-50 px-3 py-2 text-xs text-indigo-950" aria-label="Zapisane zlecenie">
         <p>Masz zapisane zlecenie na tym urządzeniu.</p>
@@ -138,7 +152,7 @@ export default function LandingStart() {
           {providerMode ? <>Pozyskuj <span className="text-indigo-600">zlecenia</span><br />w swojej okolicy.</> : <>Znajdź <span className="text-indigo-600">pomoc</span><br />blisko Ciebie.</>}
         </h1>
         <div className="mt-6 grid grid-cols-3 items-stretch gap-2 sm:mt-8 sm:gap-4" data-testid="landing-actions">
-          <ActionCard Icon={MapPin} variant="primary" lines={providerMode ? ['Znajdź', 'zlecenia'] : ['Dodaj', 'zlecenie']} caption={providerMode ? undefined : 'Bezpłatnie'} label={providerMode ? 'Przejdź do zleceń' : 'Dodaj zlecenie bezpłatnie'} onClick={providerMode ? () => providerDestination() : createOrder} />
+          <ActionCard Icon={MapPin} variant="primary" lines={providerMode ? ['Znajdź', 'zlecenia'] : ['Dodaj', 'zlecenie']} caption={providerMode ? undefined : 'Bezpłatnie'} label={providerMode ? 'Przejdź do zleceń' : 'Dodaj zlecenie bezpłatnie'} onClick={providerMode ? () => providerDestination() : () => createOrder()} />
           <ActionCard Icon={Sparkles} variant="ai" lines={providerMode ? ['Zapytaj', 'AI'] : ['Rozwiąż', 'z AI']} label={providerMode ? 'Zapytaj Asystenta AI' : 'Rozwiąż z AI'} onClick={openAi} />
           <ActionCard Icon={providerMode ? Briefcase : Map} lines={providerMode ? ['Uzupełnij', 'profil'] : ['Znajdź', 'na mapie']} label={providerMode ? 'Uzupełnij profil wykonawcy' : 'Znajdź na mapie wykonawców'} onClick={providerMode ? () => providerDestination('/account?tab=profile') : openMap} />
         </div>
@@ -147,10 +161,7 @@ export default function LandingStart() {
 
       {!providerMode && <div className="mt-8 space-y-8 sm:mt-10 sm:space-y-10">
         <PopularServices compact services={POPULAR} onPick={(item, active) => {
-          if (active && item?.slug) {
-            track(EVENT_TYPES.CATEGORY_SELECTED, { source: 'landing_popular', service: item.slug });
-            nav(`/home?view=map&service=${encodeURIComponent(item.slug)}`);
-          }
+          if (active) pickService(item);
         }} />
         <SeasonalBanner compact />
       </div>}
@@ -180,6 +191,7 @@ export default function LandingStart() {
       </section>
     </div>
     <Suspense fallback={null}><Footer compact /></Suspense>
+    </>}
     {aiMounted && <Suspense fallback={aiOpen ? <p role="status" className="fixed inset-x-4 bottom-6 z-50 rounded-xl border bg-white p-4 text-sm shadow">Wczytuję Asystenta AI…</p> : null}>
       <UnifiedAIConcierge mode="modal" open={aiOpen} onClose={() => setAiOpen(false)} seedQuery="" />
     </Suspense>}

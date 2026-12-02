@@ -28,9 +28,10 @@ export function loadPlacesUiKit() {
 
 // Only permitted map identifiers/coordinates leave the Google UI component.
 // Names, addresses, contact data and reviews stay in the original UI Kit.
-export function uiKitPoints(places, bounds = { south: 52.09, north: 52.37, west: 20.85, east: 21.28 }) {
+export function uiKitPoints(places, bounds = { south: 52.09, north: 52.37, west: 20.85, east: 21.28 }, limit = 5) {
   const seen = new Set();
-  return (Array.isArray(places) ? places : []).slice(0, 5).flatMap(place => {
+  const max = Number.isInteger(limit) ? Math.min(20, Math.max(1, limit)) : 5;
+  return (Array.isArray(places) ? places : []).slice(0, max).flatMap(place => {
     if (typeof place?.id !== 'string' || !/^[a-zA-Z0-9_-]{1,256}$/.test(place.id) || seen.has(place.id)) return [];
     const lat = typeof place.location?.lat === 'function' ? place.location.lat() : place.location?.lat;
     const lng = typeof place.location?.lng === 'function' ? place.location.lng() : place.location?.lng;

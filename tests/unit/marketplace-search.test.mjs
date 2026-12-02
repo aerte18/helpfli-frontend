@@ -3,6 +3,14 @@ import assert from 'node:assert/strict';
 import { isVerifiedProvider, isPromotedProvider, isPolishPoint, parseViewport, shouldRefreshExternal, mergeExternalResults, externalFilterNotice, pointInSearchArea, searchIdentity, externalResultsVisible, placesRequestKey, externalMapNotice, mergePlacesUi } from '../../src/utils/marketplaceSearch.js';
 
 const criteria = { services: ['hydraulika'], center: { lat: 49.48, lng: 20.03 }, radiusKm: 20 };
+
+test('nearby and precise requests have distinct stable identities and preserve spatial settings', () => {
+  const nearby = { kind: 'nearby', includedTypes: ['plumber', 'electrician'], center: criteria.center, radiusKm: 20, maxResultCount: 20 };
+  assert.equal(placesRequestKey(nearby), placesRequestKey({ ...nearby, includedTypes: ['electrician', 'plumber'] }));
+  for (const change of [{ radiusKm: 30 }, { center: { lat: 50, lng: 20 } }, { includedTypes: ['plumber'] }]) assert.notEqual(placesRequestKey(nearby), placesRequestKey({ ...nearby, ...change }));
+  assert.notEqual(placesRequestKey(nearby), placesRequestKey({ textQuery: 'hydraulik Nowy Targ' }));
+  assert.notEqual(searchIdentity({ services: [] }), searchIdentity(criteria));
+});
 test('a Helpfli registration alone is neither verification nor paid promotion', () => {
   assert.equal(isVerifiedProvider({ source: 'helpfli' }), false);
   assert.equal(isPromotedProvider({ source: 'helpfli', level: 'pro' }), false);

@@ -9,6 +9,8 @@ export default function ExternalPlaces({ request, onSelect, onStatus, attempt = 
   useEffect(() => {
     const currentRequest = JSON.parse(requestKey);
     const bounds = { south: currentRequest[1], west: currentRequest[2], north: currentRequest[3], east: currentRequest[4] };
+    const nearby = currentRequest.length === 9;
+    const limit = nearby ? currentRequest[5] : 5;
     let active = true;
     let element;
     let timeout;
@@ -22,9 +24,15 @@ export default function ExternalPlaces({ request, onSelect, onStatus, attempt = 
         element = document.createElement('gmp-place-search');
         element.setAttribute('selectable', '');
         element.style.cssText = 'display:block;width:100%;color-scheme:light';
-        const query = document.createElement('gmp-place-text-search-request');
-        query.maxResultCount = 5; query.locationRestriction = bounds;
-        query.requestedLanguage = 'pl'; query.requestedRegion = 'PL';
+        const query = document.createElement(nearby ? 'gmp-place-nearby-search-request' : 'gmp-place-text-search-request');
+        query.maxResultCount = limit;
+        if (nearby) {
+          query.includedTypes = currentRequest[0].slice('nearby:'.length).split(',');
+          query.rankPreference = 'DISTANCE';
+        } else {
+          query.locationRestriction = bounds;
+          query.requestedLanguage = 'pl'; query.requestedRegion = 'PL';
+        }
         const template = document.createElement('template');
         template.setAttribute('slot', 'details-item');
         template.innerHTML = '<gmp-place-name></gmp-place-name><gmp-place-type></gmp-place-type><gmp-place-address></gmp-place-address>';
@@ -32,8 +40,8 @@ export default function ExternalPlaces({ request, onSelect, onStatus, attempt = 
         element.addEventListener('gmp-load', () => {
           clearTimeout(timeout);
           if (!active) return;
-          const places = Array.isArray(element.places) ? element.places.slice(0, 5) : [];
-          publish({ status: places.length ? 'ok' : 'empty', count: places.length, points: uiKitPoints(places, bounds) });
+          const places = Array.isArray(element.places) ? element.places.slice(0, limit) : [];
+          publish({ status: places.length ? 'ok' : 'empty', count: places.length, points: uiKitPoints(places, bounds, limit) });
         });
         element.addEventListener('gmp-error', () => { clearTimeout(timeout); publish({ status: 'unavailable', count: 0, points: [] }); });
         element.addEventListener('gmp-select', event => {
@@ -52,7 +60,8 @@ export default function ExternalPlaces({ request, onSelect, onStatus, attempt = 
         });
         timeout = setTimeout(() => publish({ status: 'unavailable', count: 0, points: [] }), 12000);
         // Last property starts precisely one search, after handlers are installed.
-        query.textQuery = currentRequest[0];
+        if (nearby) query.locationRestriction = { center: { lat: currentRequest[6], lng: currentRequest[7] }, radius: currentRequest[8] * 1000 };
+        else query.textQuery = currentRequest[0];
       } catch (_) { publish({ status: 'unavailable', count: 0, points: [] }); }
     }, 0);
     return () => { active = false; clearTimeout(start); clearTimeout(timeout); cancelAnimationFrame(revealFrame); element?.remove(); };

@@ -24,9 +24,10 @@ export default function AiWidget() {
   const fabHidden = open || busAiOpen || ['/', '/create-order', '/register', '/login', '/verify-email', '/forgot-password', '/reset-password'].includes(location.pathname);
   const hideOnChat = isChatContextRoute(location);
   const isProvider = user?.role === "provider";
+  const quietMarketplace = location.pathname === '/home';
 
   const { teaser, suggestionDot, markEngaged } = useAiConciergeNudge({
-    enabled: !hideOnChat && !isProvider,
+    enabled: !hideOnChat && !isProvider && !quietMarketplace,
     chatOpen: fabHidden,
     isLoggedIn: Boolean(user),
   });
@@ -36,10 +37,12 @@ export default function AiWidget() {
   }
 
   const handleOpen = () => {
-    const followUp = teaser?.prompt || (suggestionDot ? PROACTIVE_HINT.prompt : "");
+    const activeTeaser = quietMarketplace ? null : teaser;
+    const activeSuggestion = !quietMarketplace && suggestionDot;
+    const followUp = activeTeaser?.prompt || (activeSuggestion ? PROACTIVE_HINT.prompt : "");
     markEngaged({
-      source: teaser?.text ? "teaser" : suggestionDot ? "dot" : "fab",
-      kind: teaser?.kind || (suggestionDot ? "proactive" : undefined)
+      source: activeTeaser?.text ? "teaser" : activeSuggestion ? "dot" : "fab",
+      kind: activeTeaser?.kind || (activeSuggestion ? "proactive" : undefined)
     });
     setSeedQuery(followUp);
     setOpen(true);
@@ -51,8 +54,8 @@ export default function AiWidget() {
         testId="ai-fab"
         variant="client"
         hidden={fabHidden}
-        teaser={teaser}
-        dot={suggestionDot}
+        teaser={quietMarketplace ? null : teaser}
+        dot={!quietMarketplace && suggestionDot}
         label="Zapytaj AI"
         onClick={handleOpen}
       />

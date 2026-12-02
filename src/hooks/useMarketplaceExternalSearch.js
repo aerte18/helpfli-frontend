@@ -25,7 +25,6 @@ export function useMarketplaceExternalSearch({ services, query, center, bbox, ra
       ...(token && !bbox ? { location: { token } } : {}), ...(city ? { city } : {}) };
     if (blocked) { setState(s => ({ ...s, status: 'paused', message: blocked })); return; }
     if (areaPending) { setState(s => ({ ...s, status: s.data ? 'ready' : 'paused', message: s.data ? '' : 'Zatwierdź obszar, aby rozpocząć wyszukiwanie zewnętrzne.' })); return; }
-    if (!criteria.services.length && !criteria.query.trim()) { setState(s => ({ ...s, status: 'paused', message: 'Wybierz usługę w dotychczasowych filtrach. Profile Helpfli możesz przeglądać od razu.' })); return; }
     if (!bbox && !center && !token && !city) { setState(s => ({ ...s, status: 'paused', message: 'Ustaw lokalizację w filtrach lub przybliż i przesuń mapę.' })); return; }
     const viewport = parseViewport(bbox);
     if (viewport && (viewport.north - viewport.south > 1.8 || viewport.east - viewport.west > 3)) {

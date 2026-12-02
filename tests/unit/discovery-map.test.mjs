@@ -13,6 +13,14 @@ test('map preserves source order, deduplicates ids and never grows beyond 5 mark
   assert.equal(uiKitPoints(items).length, 5);
   assert.deepEqual(uiKitPoints([items[0], items[0], items[1]]).map(p => p.id), ['place-0', 'place-1']);
 });
+
+test('nearby previews allow up to 20 real pins, never extra contact data or unlimited results', () => {
+  const items = Array.from({ length: 30 }, (_, i) => ({ id: `place-${i}`, displayName: 'Google-only name', location: { lat: 52.23, lng: 21.01 } }));
+  assert.equal(uiKitPoints(items, undefined, 20).length, 20);
+  assert.equal(uiKitPoints(items, undefined, 500).length, 20);
+  assert.equal(uiKitPoints(items, undefined, '20').length, 5);
+  assert.deepEqual(Object.keys(uiKitPoints(items, undefined, 20)[0]), ['id', 'lat', 'lng']);
+});
 test('search sends only its origin to Google so website-restricted API keys work', () => {
   const config = JSON.parse(readFileSync(new URL('../../vercel.json', import.meta.url), 'utf8'));
   const search = config.headers.find(rule => rule.source === '/home');

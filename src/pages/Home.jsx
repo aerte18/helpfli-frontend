@@ -19,7 +19,7 @@ import { useAuth } from "../context/AuthContext";
 import WelcomeCreditBanner from "../components/WelcomeCreditBanner";
 import useCompare from "../hooks/useCompare";
 import SEOHead from "../components/SEOHead";
-import { MapPin, SlidersHorizontal } from "lucide-react";
+import { SlidersHorizontal } from "lucide-react";
 import MobileViewModeToggle from "../components/ui/MobileViewModeToggle";
 import MarketplaceResultsLayout from '../components/MarketplaceResultsLayout';
 import LocationPicker from '../components/discovery/LocationPicker';
@@ -755,18 +755,11 @@ function MarketplaceHome() {
   const mobileQuickFiltersActive =
     verifiedOnly || proOnly || activeFilters.length > 0 || (selectedServices?.length ?? 0) > 0;
 
-  const locationControl = <div className="mx-auto w-full max-w-6xl px-3 py-2">
-    <button type="button" onClick={() => setShowAdvancedFilters(true)} className="flex min-h-[44px] w-full items-center gap-2 rounded-xl border bg-white px-3 py-2 text-left text-sm" aria-label="Ustaw miejscowość wyszukiwania">
-      <MapPin className="h-4 w-4 shrink-0" aria-hidden />{searchLocation?.label || (searchLocation ? 'Twoja lokalizacja (GPS)' : townQuery || 'Gdzie szukasz? Wybierz miejscowość')}{searchLocation && <span className="ml-auto text-xs text-slate-500">{mapBbox ? 'Obszar mapy' : `${appliedDistance} km`}</span>}
-    </button>
-    {!selectedServiceSlugs.length && !filters.search && <p className="mt-1 text-xs text-slate-700">Wybierz usługę w przycisku „Kategoria”, aby znaleźć odpowiednich wykonawców.</p>}
-  </div>;
   const mobileSearchToolbar = (
     <div
       data-qs-home-mobile-toolbar
       className="qs-home-map-shell-interactive relative z-30 shrink-0 overflow-visible border-b border-slate-200/40 bg-white/90 shadow-sm backdrop-blur-md"
     >
-      {locationControl}
       <div className="flex items-center gap-2 px-2 py-2">
         <MobileViewModeToggle
           viewMode={viewMode}
@@ -815,7 +808,7 @@ function MarketplaceHome() {
         canonical="/home"
         robots="noindex, follow"
       ><meta name="referrer" content="strict-origin-when-cross-origin" /></SEOHead>
-      {viewMode !== 'map' && (isMobileViewport ? mobileSearchToolbar : locationControl)}
+      {viewMode !== 'map' && isMobileViewport && mobileSearchToolbar}
       {user?.role === 'client' && viewMode !== 'map' && !isMobileViewport && (
         <div className="max-w-7xl mx-auto px-4 pt-3 md:px-6 md:pt-4">
           <WelcomeCreditBanner variant="compact" />
@@ -866,34 +859,6 @@ function MarketplaceHome() {
               </button>
             }
           />
-          {viewMode === "list" && (
-            <div className="border-b border-slate-200/80 bg-slate-50/90">
-              <div className="max-w-6xl mx-auto flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5 text-sm">
-                <div className="flex min-w-0 flex-1 items-center gap-2">
-                  <MapPin className="h-4 w-4 shrink-0 text-slate-500" aria-hidden />
-                  <span className="shrink-0 text-slate-600">Promień wyszukiwania</span>
-                  <input
-                    type="range"
-                    min={5}
-                    max={100}
-                    step={5}
-                    value={maxDistance}
-                    onChange={(e) => setMaxDistance(Number(e.target.value))}
-                    className="min-w-[8rem] flex-1 max-w-xs"
-                    aria-label="Promień wyszukiwania w kilometrach"
-                  />
-                  <span className="shrink-0 font-semibold text-slate-800 tabular-nums">{maxDistance} km</span>
-                </div>
-                <p className="text-xs text-slate-500">
-                  {mapBbox ? "Wyniki z ostatnio przeszukanego obszaru mapy."
-                    : searchLocation ? `Wyświetlane wyniki: promień ${appliedDistance} km od wybranej lokalizacji.`
-                    : "Ustaw miejscowość w filtrach lub użyj swojej lokalizacji, aby zawęzić wyniki."}
-                </p>
-                {areaPending && <MarketplaceAreaPrompt mode={area.draft.mode} radiusKm={maxDistance}
-                  busy={mapLoading || externalSearch.status === 'loading'} onApply={applySearchArea} />}
-              </div>
-            </div>
-          )}
           <div className="max-w-6xl mx-auto px-4 pt-4">
           <div className="flex flex-col gap-4 items-stretch">
 
@@ -963,7 +928,7 @@ function MarketplaceHome() {
         expanded={isProviderListExpanded} onExpandedChange={setIsProviderListExpanded}
         hidePanel={showAdvancedFilters} dockTop={mapProviderDockTopPx}
         providers={list} visibleProviders={providersInList} externalSearch={externalSearch} externalCount={currentExternalUi?.count || 0} externalNotice={externalNotice} googleLoading={googleLoading}
-        areaPrompt={areaPending ? <MarketplaceAreaPrompt floating mode={area.draft.mode} radiusKm={maxDistance}
+        areaPrompt={areaPending ? <MarketplaceAreaPrompt floating={viewMode !== 'list'} belowControls={viewMode === 'split'} mode={area.draft.mode} radiusKm={maxDistance}
           busy={mapLoading || externalSearch.status === 'loading'} onApply={applySearchArea} /> : null}
         selectedExternalId={selectedExternalId} onExternalSelect={onExternalSelect} onExternalClose={onExternalClose} onExternalStatus={onExternalStatus}
         onSelect={p => { trackProviderView(p.id); handleSelect(p); }} onQuote={handleQuote}
@@ -971,7 +936,6 @@ function MarketplaceHome() {
         service={filters.search || serviceDisplayName(selectedServiceSlugs[0]) || ''} searchLocation={searchLocation} onClear={clearHomeFilters}
         showAll={showAllProviders} onShowAll={() => setShowAllProviders(true)}
         toolbar={isMobileViewport ? mobileSearchToolbar : <div className="mx-auto max-w-6xl px-3 py-2">
-          {locationControl}
           <ResultsToolbar
             searchQuery={filters.search} resultsCount={list.length} location={townQuery || 'wybranym obszarze'}
             sortBy={sortBy} onSortChange={setSortBy} verifiedOnly={verifiedOnly} onVerifiedOnlyChange={setVerifiedOnly}

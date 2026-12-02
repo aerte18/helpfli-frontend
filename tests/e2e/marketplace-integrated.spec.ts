@@ -2,6 +2,7 @@ import { expect, test, Page } from '@playwright/test';
 import { createRequire } from 'node:module';
 const backendRequire = createRequire(new URL('../../../backend/package.json', import.meta.url));
 const { publicConfig } = backendRequire('./discovery/config');
+const { NEARBY_TYPES } = backendRequire('./discovery/uiKitSource');
 const town = { id: 'simc:0961538', label: 'Nowy Targ', admin: 'nowotarski, MAŁOPOLSKIE', center: { lat: 49.4775, lng: 20.032 }, token: 'test-location-token' };
 const own = { _id: '012345678901234567890123', name: 'Firma Helpfli Testowa', service: 'Hydraulika', allServices: ['Hydraulika'], lat: 49.48, lng: 20.03, verified: true, rating: 4.8, promo: { highlightUntil: '2099-01-01T00:00:00Z' } };
 const browserErrors = new WeakMap<Page, string[]>();
@@ -34,7 +35,9 @@ async function prepare(page: Page, options: { enabled?: boolean; failure?: boole
         (window as any).__searchTemplate = search.querySelector('template')?.innerHTML;
         if ((window as any).__uiError) { search.dispatchEvent(new Event('gmp-error')); return; }
         const complete = () => {
-          search.places = [{ id: 'real-external-id', location: { lat: () => 49.49, lng: () => 20.04 } }];
+          search.places = this.tagName === 'GMP-PLACE-NEARBY-SEARCH-REQUEST'
+            ? Array.from({length:20},(_,i)=>({id:`nearby-${i}`,location:{lat:()=>49.49+i*0.0001,lng:()=>20.04+i*0.0001}}))
+            : [{ id: 'real-external-id', location: { lat: () => 49.49, lng: () => 20.04 } }];
           const button = document.createElement('button'); button.textContent = 'Zewnętrzna Firma Google';
           button.onclick = () => { const event: any = new Event('gmp-select'); event.place = search.places[0]; search.dispatchEvent(event); };
           search.append(button); search.dispatchEvent(new Event('gmp-load'));
@@ -52,10 +55,17 @@ async function prepare(page: Page, options: { enabled?: boolean; failure?: boole
         } else complete();
       }
     }
+    class NearbyRequest extends SearchRequest {
+      set locationRestriction(value: any) {
+        (window as any).__nearbyRequest = {circle:value,types:(this as any).includedTypes,maxResultCount:(this as any).maxResultCount,rankPreference:(this as any).rankPreference};
+        this.textQuery='nearby-service-preview';
+      }
+    }
     class DetailsRequest extends HTMLElement {
       set place(id: string) { (window as any).__details++; const text = document.createElement('p'); text.textContent = `Kontakt Google: ${id}`; this.parentElement!.append(text); this.parentElement!.dispatchEvent(new Event('gmp-load')); }
     }
     customElements.define('gmp-place-text-search-request', SearchRequest);
+    customElements.define('gmp-place-nearby-search-request', NearbyRequest);
     customElements.define('gmp-place-details-place-request', DetailsRequest);
     (window as any).google = { maps: { importLibrary: async () => ({}) } };
   }, { denied: Boolean(options.deniedGps), uiError: Boolean(options.uiError), lazyUi: Boolean(options.lazyUi) });
@@ -81,6 +91,12 @@ async function prepare(page: Page, options: { enabled?: boolean; failure?: boole
       if (controls.hold) await new Promise<void>(resolve => { controls.release = resolve; });
       if (controls.failure) return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'Źródła zewnętrzne chwilowo niedostępne.' }) });
       const bounds = input.bbox ? input.bbox.split(',').map(Number) : [49.4775 - input.radiusKm / 111, 20.032 - input.radiusKm / 72, 49.4775 + input.radiusKm / 111, 20.032 + input.radiusKm / 72];
+      if (!(input.services||[]).length && !(input.query||'').trim()) {
+        return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({searchId:`browse-${requests.length}`,criteria:{mode:'nearby',category:'',city:town.label,radiusKm:input.radiusKm},businesses:[],sources:{
+          external:controls.quota?{status:'budget_exhausted'}:{status:'client_required',renderer:'places_ui_kit',request:{kind:'nearby',includedTypes:NEARBY_TYPES,maxResultCount:20,center:input.center||town.center,radiusKm:input.radiusKm,locationRestriction:{south:bounds[0],west:bounds[1],north:bounds[2],east:bounds[3]}}},
+          brave:{status:'disabled'},partner:{status:'disabled'},
+        }})});
+      }
       data = { searchId: `search-${requests.length}`, criteria: { category: 'hydraulika', city: 'Nowy Targ', radiusKm: input.radiusKm }, braveKey: 'a'.repeat(64), braveUnchanged: Boolean(input.braveKey),
         sources: { external: controls.quota ? { status: 'budget_exhausted' } : { status: 'client_required', renderer: 'places_ui_kit', request: { textQuery: 'hydraulik Nowy Targ', maxResultCount: 5, locationRestriction: { south: bounds[0], west: bounds[1], north: bounds[2], east: bounds[3] } } }, brave: { status: controls.quota ? 'budget_exhausted' : input.braveKey ? 'disabled' : 'ok' }, partner: { status: 'disabled' } },
         businesses: controls.quota || input.braveKey ? [] : [{ source: 'brave', sourceId: 'web-business', name: 'Firma Zewnętrzna Brave', description: 'Syntetyczny opis ze źródła, widoczny tylko w profilu firmy.', descriptionKind: 'search_excerpt', registrationStatus: 'not_linked', verified: false, listingType: 'web_result', matching: { score: 70, reasons: ['Usługa i miejscowość'], missing: [] }, provenance: [{ source: 'brave', url: 'https://company.example/' }] }] };
@@ -94,6 +110,11 @@ async function showResults(page: Page) {
   if (!(await page.locator('[data-marketplace-results]').isVisible())) await page.getByRole('button', { name: /Wyniki \(/ }).click();
   await expect(page.getByRole('heading', { name: 'Firmy zewnętrzne', exact: true })).toBeVisible();
 }
+async function switchView(page: Page, view: 'map'|'list') {
+  const tabs=page.getByRole('tablist',{name:'Widok wyszukiwania',exact:true});
+  if(await tabs.isVisible())await tabs.getByRole('tab',{name:view==='map'?'Mapa':'Lista',exact:true}).click();
+  else await page.getByRole('button',{name:view==='map'?'Pokaż mapę wykonawców':'Pokaż listę wykonawców',exact:true}).click();
+}
 async function applyMapRadius(page: Page, radius: number) {
   await page.getByRole('button', { name: 'Wszystkie filtry', exact: true }).click();
   await page.getByRole('slider', { name: 'Promień wyszukiwania w kilometrach' }).fill(String(radius));
@@ -102,13 +123,14 @@ async function applyMapRadius(page: Page, radius: number) {
 test('original landing has direct Home and existing AI, without the second discovery form', async ({ page }) => {
   const data = await prepare(page);
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Rozwiąż z AI', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Opisz problem z AI', exact: true })).toBeVisible();
   await expect(page.getByLabel('W czym potrzebujesz pomocy?', { exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Znajdź na mapie wykonawców', exact: true }).click();
+  await page.getByRole('button', { name: 'Najpierw zobacz mapę wykonawców', exact: true }).click();
   await expect.poll(() => new URL(page.url()).searchParams.get('source')).toBe('landing_map');
   await expect(page.locator('.leaflet-container')).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'Wszystkie filtry', exact: true })).toBeVisible();
-  await page.waitForTimeout(1400); expect(data.requests).toHaveLength(0);
+  await expect(page.locator('.external-provider-pin')).toHaveCount(20);
+  expect(data.requests).toHaveLength(1); expect(data.requests[0].services).toEqual([]);
 });
 test('one Home list distinguishes profiles, verification, actual promotion, Google and Brave', async ({ page }) => {
   const data = await prepare(page);
@@ -142,12 +164,12 @@ test('view switches, collapsing results, sorting and repeated details do not rep
   await expect(page.getByRole('dialog')).toContainText('Opinie Google nie są opiniami Helpfli.');
   expect(await page.evaluate(() => (window as any).__searchTemplate)).not.toContain('gmp-place-phone-number');
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Pokaż mapę wykonawców', exact: true }).click();
+  await switchView(page,'map');
   await expect(page.locator('.leaflet-container')).toHaveCount(1);
   await showResults(page);
   await page.getByRole('button', { name: 'Zwiń listę wykonawców' }).click();
   await showResults(page);
-  await page.getByRole('button', { name: 'Pokaż listę wykonawców', exact: true }).click();
+  await switchView(page,'list');
   await page.getByRole('button', { name: 'Zewnętrzna Firma Google' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Wróć do wyników' }).click();
   await page.getByRole('button', { name: /Domyślne/ }).click();
@@ -173,7 +195,7 @@ test('existing AI conversation opens the original Home even with zero registered
   await context.grantPermissions(['geolocation']);
   const data = await prepare(page, { empty: true });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Rozwiąż z AI', exact: true }).click();
+  await page.getByRole('button', { name: 'Opisz problem z AI', exact: true }).click();
   const input = page.getByPlaceholder('Krótko opisz problem lub dodaj zdjęcie/film…');
   await input.fill('Szukam hydraulika w Nowym Targu'); await input.press('Enter');
   await page.getByRole('button', { name: 'Pokaż mapę i wszystkie źródła', exact: true }).click();
@@ -327,9 +349,11 @@ test('distance slider does not fetch until the confirmation button, also inside 
   await page.goto('/home?view=list&service=hydraulika');
   await expect(page.getByRole('button', { name: 'Zewnętrzna Firma Google' })).toBeVisible();
   const before = data.native.length;
+  await expect(page.getByRole('slider', { name: 'Promień wyszukiwania w kilometrach' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Wszystkie filtry', exact: true }).click();
   await page.getByRole('slider', { name: 'Promień wyszukiwania w kilometrach' }).fill('40');
   await page.waitForTimeout(5500); expect(data.requests).toHaveLength(1); expect(data.native.length).toBe(before);
-  await expect(page.getByText('Wyświetlane wyniki: promień 20 km od wybranej lokalizacji.')).toBeVisible();
+  await page.getByRole('button', { name: 'Zamknij filtry', exact: true }).click();
   await page.getByRole('button', { name: 'Wyszukaj w promieniu 40 km', exact: true }).click();
   await expect.poll(() => data.requests.length).toBe(2); expect(data.requests[1].radiusKm).toBe(40);
   await expect(page.getByRole('button', { name: 'Zewnętrzna Firma Google' })).toBeVisible();
@@ -365,7 +389,7 @@ test('mobile list and the single map fit the screen', async ({ page }) => {
   await page.goto('/home?view=list&service=hydraulika');
   await expect(page.getByRole('button', { name: 'Zewnętrzna Firma Google' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
-  await page.getByRole('button', { name: 'Pokaż mapę wykonawców', exact: true }).click();
+  await switchView(page,'map');
   await showResults(page);
   await expect.poll(() => page.locator('.external-provider-pin').evaluateAll(elements => elements.some(element => {
     const marker = element.getBoundingClientRect(), map = element.closest('.leaflet-container')!.getBoundingClientRect();
@@ -459,7 +483,7 @@ test('guest quote saves text and returns to the same provider without an anonymo
 
 test('applied city radius filters and list view survive a refresh', async ({page}) => {
   const data=await prepare(page,{deniedGps:true,empty:true});await page.goto('/home?view=list&service=hydraulika');
-  await page.getByRole('button',{name:'Ustaw miejscowość wyszukiwania',exact:true}).click();
+  await page.getByRole('button',{name:'Wszystkie filtry',exact:true}).click();
   await page.getByRole('textbox',{name:'Miejscowość wyszukiwania',exact:true}).fill('Nowy Targ');
   await page.getByRole('button',{name:/Nowy Targ.*MAŁOPOLSKIE/}).click();
   await page.getByRole('dialog',{name:'Filtry wyszukiwania',exact:true}).getByRole('slider',{name:'Promień wyszukiwania w kilometrach',exact:true}).fill('40');
@@ -469,14 +493,16 @@ test('applied city radius filters and list view survive a refresh', async ({page
   await page.reload();
   await expect(page.getByRole('button',{name:'Zewnętrzna Firma Google',exact:true})).toBeVisible();
   expect(new URL(page.url()).searchParams.get('view')).toBe('list');expect(data.requests.at(-1).radiusKm).toBe(40);
-  await expect(page.getByRole('button',{name:'Ustaw miejscowość wyszukiwania',exact:true})).toContainText('Nowy Targ');
+  await page.getByRole('button',{name:'Wszystkie filtry',exact:true}).click();
+  await expect(page.getByRole('textbox',{name:'Miejscowość wyszukiwania',exact:true})).toHaveValue('Nowy Targ');
+  await page.getByRole('button',{name:'Zamknij filtry',exact:true}).click();
   const order=page.getByRole('link',{name:'Opisz zadanie bezpłatnie',exact:true});
   await expect(order).toHaveAttribute('href',/location=Nowy\+Targ/);
 });
 
 test('AI order at a provider card selects that provider instead of the previous draft', async ({page,context}) => {
   await context.grantPermissions(['geolocation']);await prepare(page);
-  await page.goto('/');await page.getByRole('button',{name:'Rozwiąż z AI',exact:true}).click();
+  await page.goto('/');await page.getByRole('button',{name:'Opisz problem z AI',exact:true}).click();
   const input=page.getByPlaceholder('Krótko opisz problem lub dodaj zdjęcie/film…');await input.fill('Szukam hydraulika w Nowym Targu');await input.press('Enter');
   await page.getByRole('button',{name:'Zlecenie',exact:true}).first().click();
   await expect(page.getByText(`Wybrany wykonawca: ${own.name}`,{exact:true})).toBeVisible();
@@ -503,7 +529,7 @@ test('mobile landing keeps the three entry actions on screen without floating ov
  await page.screenshot({path:test.info().outputPath('landing-mobile-actions.png')});
 });
 
-for (const viewport of [{width:320,height:640},{width:390,height:844},{width:768,height:1024},{width:1440,height:900}]) {
+for (const viewport of [{width:320,height:640},{width:390,height:844},{width:767,height:1024}]) {
  test(`simple landing keeps three aligned action cards at ${viewport.width}px`,async({page})=>{
   await page.setViewportSize(viewport);const data=await prepare(page);await page.goto('/');
   const cards=page.getByTestId('landing-actions').getByRole('button');await expect(cards).toHaveCount(3);
@@ -525,6 +551,7 @@ for (const viewport of [{width:320,height:640},{width:390,height:844},{width:768
 }
 
 test('audience switch changes actual actions and information without making searches',async({page})=>{
+ await page.setViewportSize({width:390,height:844});
  const data=await prepare(page);await page.goto('/');
  await page.getByRole('button',{name:'Jestem wykonawcą',exact:true}).click();
  await expect(page.getByRole('button',{name:'Jestem wykonawcą',exact:true})).toHaveAttribute('aria-pressed','true');
@@ -544,6 +571,7 @@ test('audience switch changes actual actions and information without making sear
 
 for(const [button,next] of [['Przejdź do zleceń','/provider-home'],['Zapytaj Asystenta AI','/provider-home'],['Uzupełnij profil wykonawcy','/account?tab=profile']]) {
  test(`guest provider action ${button} has a working registration destination`,async({page})=>{
+  await page.setViewportSize({width:390,height:844});
   const data=await prepare(page);await page.goto('/');
   await page.getByRole('button',{name:'Jestem wykonawcą',exact:true}).click();
   await page.getByRole('button',{name:button,exact:true}).click();
@@ -555,6 +583,7 @@ for(const [button,next] of [['Przejdź do zleceń','/provider-home'],['Zapytaj A
 }
 
 test('compact information and footer retain help, legal and consent controls',async({page})=>{
+ await page.setViewportSize({width:390,height:844});
  await prepare(page);await page.goto('/');
  await page.locator('#jak-to-dziala > summary').click();
  await expect(page.getByText('Potwierdź z wykonawcą zakres, termin i cenę.',{exact:true})).toBeVisible();
@@ -571,6 +600,7 @@ test('compact information and footer retain help, legal and consent controls',as
 });
 
 test('compact popular and seasonal shortcuts open the original map with their service',async({page})=>{
+ await page.setViewportSize({width:390,height:844});
  await prepare(page);await page.goto('/');
  await page.getByTestId('landing-popular-services').getByRole('button',{name:'Hydraulik',exact:true}).click();
  await expect.poll(()=>new URL(page.url()).pathname).toBe('/home');
@@ -584,6 +614,7 @@ test('compact popular and seasonal shortcuts open the original map with their se
 });
 
 test('signed-in provider opens existing AI from a card without an extra floating launcher',async({page})=>{
+ await page.setViewportSize({width:390,height:844});
  await prepare(page);
  const provider={...own,role:'provider',onboardingCompleted:true};
  await page.addInitScript(user=>{localStorage.setItem('token','synthetic-test-token');localStorage.setItem('user',JSON.stringify(user));},provider);
@@ -597,6 +628,7 @@ test('signed-in provider opens existing AI from a card without an extra floating
 });
 
 test('simple landing retains a saved order and supports keyboard navigation',async({page})=>{
+ await page.setViewportSize({width:390,height:844});
  const data=await prepare(page);
  await page.addInitScript(()=>localStorage.setItem('helpfli_order_draft_v1',JSON.stringify({version:1,savedAt:Date.now(),expiresAt:Date.now()+60000,draft:{description:'Naprawa cieknącego kranu',location:'Nowy Targ'}})));
  await page.goto('/');
@@ -613,4 +645,189 @@ test('simple landing retains a saved order and supports keyboard navigation',asy
  await expect.poll(()=>new URL(page.url()).searchParams.get('resume')).toBe('1');
  await expect(page.getByPlaceholder('Napisz, jaka pomoc jest potrzebna...')).toHaveValue('Naprawa cieknącego kranu');
  expect(data.requests).toHaveLength(0);expect(data.ai).toHaveLength(0);
+});
+
+for (const width of [390,1365]) {
+ test(`nearby preview shows real external pins without choosing a category at ${width}px`,async({page})=>{
+  await page.setViewportSize({width,height:900});const data=await prepare(page,{lazyUi:true,empty:width===390});
+  await page.goto('/home?view=map');
+  await expect(page.locator('.external-provider-pin')).toHaveCount(20);
+  await expect(page.locator('[data-provider-source="helpfli"]')).toHaveCount(width===390?0:2);
+  await expect(page.getByText('Firmy w okolicy — do 20 wyników Google',{exact:false})).toBeVisible();
+  expect(data.requests).toHaveLength(1);expect(data.requests[0].services).toEqual([]);
+  const nearby=await page.evaluate(()=>(window as any).__nearbyRequest);
+  expect(nearby.circle).toEqual({center:town.center,radius:20000});
+  expect(nearby.types).toContain('plumber');expect(nearby.types).toContain('electrician');
+  expect(nearby.rankPreference).toBe('DISTANCE');expect(nearby.maxResultCount).toBe(20);
+  await page.getByRole('button',{name:'Zwiń listę wykonawców',exact:true}).click();
+  await expect(page.locator('.external-provider-pin')).toHaveCount(20);
+  await switchView(page,'list');
+  await expect(page.getByRole('button',{name:'Zewnętrzna Firma Google',exact:true})).toBeVisible();
+  await switchView(page,'map');
+  await page.waitForTimeout(1400);
+  expect(data.requests).toHaveLength(1);expect(await page.evaluate(()=>(window as any).__uiSearches)).toBe(1);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
+  await page.screenshot({path:test.info().outputPath(`nearby-preview-${width}.png`)});
+ });
+}
+
+test('category selection replaces the nearby sample with a precise search and enables web results',async({page})=>{
+ const data=await prepare(page);await page.goto('/home?view=list');
+ await expect(page.getByText('Firmy w okolicy — do 20 wyników Google',{exact:false})).toBeVisible();
+ await page.getByRole('button',{name:'Wybierz kategorię i usługę',exact:true}).click();
+ await page.getByRole('textbox',{name:'Szukaj usługi w katalogu',exact:true}).fill('wycieku');
+ await page.getByRole('button',{name:'Hydraulika',exact:true}).click();
+ await page.getByRole('button',{name:'Naprawa wycieku',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Firma Zewnętrzna Brave',exact:true})).toBeVisible();
+ await expect(page.locator('gmp-place-text-search-request')).toHaveCount(1);
+ await expect(page.locator('gmp-place-nearby-search-request')).toHaveCount(0);
+ expect(data.requests).toHaveLength(2);expect(data.requests[1].services).toEqual(['hydraulika-naprawa-wycieku']);
+ expect(data.requests[1].braveKey).toBeUndefined();
+ expect(await page.evaluate(()=>(window as any).__uiSearches)).toBe(2);
+});
+
+test('nearby preview waits for a manual town when GPS is denied and never searches a default city',async({page})=>{
+ const data=await prepare(page,{deniedGps:true});await page.goto('/home?view=list');
+ await page.waitForTimeout(1300);expect(data.requests).toHaveLength(0);
+ await page.getByRole('button',{name:'Wszystkie filtry',exact:true}).click();
+ await page.getByRole('textbox',{name:'Miejscowość wyszukiwania',exact:true}).fill('Nowy Targ');
+ await page.getByRole('button',{name:/Nowy Targ.*MAŁOPOLSKIE/}).click();
+ await page.getByRole('button',{name:'Zastosuj',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Zewnętrzna Firma Google',exact:true})).toBeVisible();
+ expect(data.requests).toHaveLength(1);expect(data.requests[0].services).toEqual([]);
+ expect(data.requests[0].center).toEqual(town.center);
+});
+
+test('nearby preview keeps confirmation, reuse and source failure behavior',async({page})=>{
+ const data=await prepare(page);await page.goto('/home?view=map');
+ await expect(page.locator('.external-provider-pin')).toHaveCount(20);
+ await page.getByRole('button',{name:'Zwiń listę wykonawców',exact:true}).click();
+ await page.locator('.leaflet-control-zoom-out').click();
+ const apply=page.getByRole('button',{name:'Wyszukaj w wyznaczonym obszarze',exact:true});
+ await expect(apply).toBeVisible();await page.waitForTimeout(1300);expect(data.requests).toHaveLength(1);
+ await apply.click();await expect.poll(()=>data.requests.length,{timeout:10000}).toBe(2);
+ await expect(page.locator('.external-provider-pin')).toHaveCount(20);
+ data.controls.failure=true;
+ await page.getByRole('button',{name:'Wszystkie filtry',exact:true}).click();
+ await page.getByRole('slider',{name:'Promień wyszukiwania w kilometrach'}).fill('30');
+ await page.waitForTimeout(1300);expect(data.requests).toHaveLength(2);
+ await page.getByRole('button',{name:'Zastosuj',exact:true}).click();
+ await expect(page.locator('[data-external-map-status]')).toContainText('Źródła zewnętrzne chwilowo niedostępne');
+ await expect(page.locator('.external-provider-pin')).toHaveCount(20);
+ expect(data.requests).toHaveLength(3);expect(await page.evaluate(()=>(window as any).__uiSearches)).toBe(2);
+});
+
+test('nearby budget exhaustion explains missing external pins without hiding Helpfli profiles',async({page})=>{
+ const data=await prepare(page,{quota:true});await page.goto('/home?view=map');
+ await expect(page.locator('[data-external-map-status]')).toContainText('limit zapytań');
+ await expect(page.locator('.external-provider-pin')).toHaveCount(0);
+ await showResults(page);await expect(page.locator('[data-provider-source="helpfli"]')).toHaveCount(2);
+ expect(data.requests).toHaveLength(1);expect(await page.evaluate(()=>(window as any).__uiSearches)).toBe(0);
+});
+
+for(const width of [320,390]) {
+ test(`minimal Home keeps location in filters and one view switch at ${width}px`,async({page})=>{
+  await page.setViewportSize({width,height:844});const data=await prepare(page);await page.goto('/home?view=list');
+  await expect(page.getByRole('button',{name:'Zewnętrzna Firma Google',exact:true})).toBeVisible();
+  const toolbar=page.locator('[data-qs-home-mobile-toolbar]:visible');
+  expect((await toolbar.boundingBox())!.height).toBeLessThanOrEqual(76);
+  await expect(page.getByRole('button',{name:'Ustaw miejscowość wyszukiwania',exact:true})).toHaveCount(0);
+  await expect(page.getByText('Twoja lokalizacja (GPS)',{exact:true})).toHaveCount(0);
+  await expect(page.getByText('Profile Helpfli są wyróżnione.',{exact:false})).toHaveCount(0);
+  await expect(page.getByRole('toolbar',{name:'Przełącz widok',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('slider',{name:'Promień wyszukiwania w kilometrach',exact:true})).toHaveCount(0);
+  await expect(page.getByTestId('ai-fab')).toHaveAttribute('aria-label','Zapytaj AI');
+  await page.screenshot({path:test.info().outputPath(`minimal-home-list-${width}.png`)});
+  await page.getByRole('button',{name:'Wszystkie filtry',exact:true}).click();
+  await expect(page.getByRole('textbox',{name:'Miejscowość wyszukiwania',exact:true})).toBeVisible();
+  await expect(page.getByRole('slider',{name:'Promień wyszukiwania w kilometrach',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Zamknij filtry',exact:true}).click();
+  await switchView(page,'map');await showResults(page);
+  await page.getByRole('button',{name:'Zwiń listę wykonawców',exact:true}).click();
+  await page.getByRole('button',{name:'Zoom out',exact:true}).click();
+  const apply=page.getByRole('button',{name:'Wyszukaj w wyznaczonym obszarze',exact:true});
+  await expect(apply).toBeVisible();
+  const box=(await apply.boundingBox())!,map=(await page.locator('[data-marketplace-map]').boundingBox())!;
+  expect(box.height).toBeGreaterThanOrEqual(44);expect(box.height).toBeLessThanOrEqual(48);
+  expect(box.width).toBeLessThan(230);expect(box.y).toBeGreaterThanOrEqual(map.y);expect(box.y).toBeLessThan(map.y+32);
+  expect((await page.locator('[data-map-area-action]').boundingBox())!.height).toBeLessThanOrEqual(48);
+  await expect(page.locator('[data-external-map-status]')).toHaveCount(0);
+  await expect(page.getByRole('button',{name:/Wyniki \(/})).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
+  await page.screenshot({path:test.info().outputPath(`minimal-home-map-${width}.png`)});
+  if(width===390) {
+    await page.getByRole('button',{name:'Mapa na pełny ekran',exact:true}).click();
+    await expect(apply).toBeVisible();
+    await expect(page.getByRole('tablist',{name:'Widok wyszukiwania',exact:true})).toBeHidden();
+    expect((await apply.boundingBox())!.y).toBeGreaterThanOrEqual(0);
+    await page.getByRole('button',{name:'Wyjdź z pełnego ekranu mapy',exact:true}).click();
+    await expect(page.getByRole('tablist',{name:'Widok wyszukiwania',exact:true})).toBeVisible();
+  }
+  await page.waitForTimeout(1400);expect(data.requests).toHaveLength(1);
+  await apply.focus();await page.keyboard.press('Enter');
+  await expect.poll(()=>data.requests.length,{timeout:10000}).toBe(2);
+ });
+}
+
+test('minimal split map keeps the area pill below its view controls',async({page})=>{
+ await prepare(page);await page.setViewportSize({width:1365,height:900});await page.goto('/home?view=split&service=hydraulika');
+ await expect(page.getByRole('button',{name:'Zewnętrzna Firma Google',exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Zoom out',exact:true}).click();
+ const apply=page.getByRole('button',{name:'Wyszukaj w wyznaczonym obszarze',exact:true});await expect(apply).toBeVisible();
+ const rect=(await apply.boundingBox())!,controls=(await page.locator('[data-marketplace-map]').getByRole('toolbar',{name:'Przełącz widok',exact:true}).boundingBox())!;
+ expect(rect.y).toBeGreaterThanOrEqual(controls.y+controls.height);
+ expect(rect.height).toBeLessThanOrEqual(48);expect(rect.width).toBeLessThan(260);
+ await page.screenshot({path:test.info().outputPath('minimal-home-split-desktop.png')});
+});
+
+for(const width of [768,1024,1440]) {
+ test(`desktop landing restores the original composition at ${width}px`,async({page})=>{
+  await page.setViewportSize({width,height:1000});const data=await prepare(page);await page.goto('/');
+  const desktop=page.getByTestId('desktop-landing');await expect(desktop).toBeVisible();
+  await expect(page.getByTestId('simple-landing')).toHaveCount(0);
+  await expect(page.getByTestId('landing-actions')).toHaveCount(0);
+  await expect(desktop.getByRole('heading',{level:1})).toContainText('Znajdź lokalnego fachowca');
+  await expect(desktop.getByRole('heading',{name:'Dlaczego Helpfli?',exact:true})).toBeVisible();
+  await expect(desktop.getByRole('button',{name:'Opisz problem z AI',exact:true})).toBeVisible();
+  await expect(desktop.getByRole('button',{name:'Najpierw zobacz mapę wykonawców',exact:true})).toBeVisible();
+  await expect(desktop.getByRole('button',{name:'Następny baner',exact:true})).toBeVisible();
+  await expect(page.getByTestId('landing-popular-services')).toHaveCount(0);
+  await expect(page.getByTestId('landing-seasonal-services')).toHaveCount(0);
+  if(width>=1024)await expect(desktop.getByRole('img',{name:'Znajdź pomoc w swojej okolicy — mapa usług Helpfli',exact:true})).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
+  expect(data.requests).toHaveLength(0);expect(data.ai).toHaveLength(0);
+  await page.screenshot({path:test.info().outputPath(`landing-desktop-restored-${width}.png`),fullPage:true});
+ });
+}
+
+test('mobile loads only its layout; resizing preserves audience and the open AI draft',async({page})=>{
+ await page.setViewportSize({width:390,height:844});const data=await prepare(page);
+ const desktopChunks:string[]=[];page.on('request',r=>{if(/\/LandingStartDesktop-[^/]+\.js$/.test(new URL(r.url()).pathname))desktopChunks.push(r.url());});
+ await page.goto('/');await expect(page.getByTestId('simple-landing')).toBeVisible();
+ expect(desktopChunks).toHaveLength(0);
+ await page.getByRole('button',{name:'Jestem wykonawcą',exact:true}).click();
+ await page.setViewportSize({width:1440,height:1000});await expect(page.getByTestId('desktop-landing')).toBeVisible();
+ await expect(page.getByRole('heading',{level:1})).toContainText('Pozyskuj zlecenia');
+ await expect(page.getByRole('button',{name:'Jestem wykonawcą',exact:true})).toHaveAttribute('aria-pressed','true');
+ expect(desktopChunks).toHaveLength(1);
+ await page.setViewportSize({width:390,height:844});await expect(page.getByTestId('simple-landing')).toBeVisible();
+ await expect(page.getByRole('button',{name:'Jestem wykonawcą',exact:true})).toHaveAttribute('aria-pressed','true');
+ await page.getByRole('button',{name:'Szukam pomocy',exact:true}).click();
+ await page.getByRole('button',{name:'Rozwiąż z AI',exact:true}).click();
+ const input=page.getByPlaceholder('Krótko opisz problem lub dodaj zdjęcie/film…');await input.fill('Szukam pomocy przy kranie');
+ await page.setViewportSize({width:1440,height:1000});await expect(page.getByTestId('desktop-landing')).toBeVisible();
+ await expect(input).toHaveValue('Szukam pomocy przy kranie');
+ expect(data.ai).toHaveLength(0);expect(data.requests).toHaveLength(0);expect(desktopChunks).toHaveLength(1);
+});
+
+test('restored desktop keeps working order and guest provider registration destinations',async({page})=>{
+ await prepare(page);await page.setViewportSize({width:1440,height:1000});await page.goto('/');
+ await page.getByRole('button',{name:'Dodaj zlecenie bezpłatnie',exact:true}).click();
+ await expect.poll(()=>new URL(page.url()).pathname).toBe('/create-order');
+ expect(new URL(page.url()).searchParams.get('source')).toBe('landing_hero');
+ await page.goto('/');await page.getByRole('button',{name:'Jestem wykonawcą',exact:true}).click();
+ await page.getByRole('button',{name:'Zapytaj Asystenta AI',exact:true}).click();
+ await expect.poll(()=>new URL(page.url()).pathname).toBe('/register');
+ expect(new URL(page.url()).searchParams.get('role')).toBe('provider');
+ expect(new URL(page.url()).searchParams.get('next')).toBe('/provider-home');
 });
